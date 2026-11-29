@@ -12,6 +12,7 @@ import { store } from '../engine/state';
 import { SCALE_META } from '../narrative/scales';
 import { typeOut } from './typewriter';
 import type { ScaleId } from '../narrative/types';
+import { notebook, CAT_COLOR, type NoteCat } from '../sim/notebook';
 
 export interface LineSpec {
   id: string;
@@ -26,6 +27,8 @@ export interface LineSpec {
   voiceSeconds?: number;
   glitch?: string;
   onAttach?: () => void;
+  /** реплику можно записать в блокнот */
+  note?: { id: string; cat: NoteCat };
 }
 
 export interface QueueRow {
@@ -47,6 +50,8 @@ export class Terminal {
   root: HTMLElement;
   private statsEl: HTMLElement;
   private clockEl!: HTMLElement;
+  private winEl!: HTMLElement;
+  private noteEl!: HTMLElement;
   private queueList: HTMLElement;
   private queueCount: HTMLElement;
   private headEl: HTMLElement;
@@ -127,6 +132,17 @@ export class Terminal {
       this.chips.set(id, s);
       this.statsEl.appendChild(s);
     }
+    this.winEl = el('button', 'stat wins');
+    this.winEl.title = 'открытых окон. Когда их четыре и больше, работать мешает';
+    this.winEl.innerHTML = `<span class="sk">окна</span><span class="sv">0</span>`;
+    this.statsEl.appendChild(this.winEl);
+
+    this.noteEl = el('button', 'stat streak');
+    this.noteEl.title = 'записано в блокнот';
+    this.noteEl.innerHTML = `<span class="sk">блокнот</span><span class="sv">0</span>`;
+    this.noteEl.onclick = () => bus.emit('ui:notebook');
+    this.statsEl.appendChild(this.noteEl);
+
     this.clockEl = el('div', 'stat clock');
     this.clockEl.innerHTML = `<span class="sv">23:00</span>`;
     this.statsEl.appendChild(this.clockEl);
@@ -142,6 +158,15 @@ export class Terminal {
       const bad = m.inverted ? v >= 62 : id === 'money' ? v < 0 : v <= 34;
       node.classList.toggle('warn', bad);
     }
+  }
+
+  setWindows(n: number): void {
+    (this.winEl.querySelector('.sv') as HTMLElement).textContent = String(n);
+    this.winEl.classList.toggle('jam', n >= 4);
+  }
+
+  setNotes(n: number): void {
+    (this.noteEl.querySelector('.sv') as HTMLElement).textContent = String(n);
   }
 
   setClock(min: number): void {
@@ -270,6 +295,19 @@ export class Terminal {
         b.appendChild(v);
       }
       node.appendChild(b);
+      if (l.note && !notebook.has(l.note.id)) {
+        const nb = el('button', 'note-btn', '✎');
+        nb.title = 'записать в блокнот — пригодится для игры';
+        nb.style.color = CAT_COLOR[l.note.cat];
+        nb.onclick = (e) => {
+          e.stopPropagation();
+          if (notebook.add({ id: l.note!.id, text: l.text ?? '', cat: l.note!.cat, from: l.name })) {
+            nb.classList.add('done');
+            nb.textContent = '✓';
+          }
+        };
+        node.appendChild(nb);
+      }
       this.lastWho = l.who;
     }
     this.logEl.appendChild(node);

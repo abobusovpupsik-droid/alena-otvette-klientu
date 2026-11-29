@@ -26,6 +26,9 @@ import { generateTicket, ticketsForNight } from '../src/sim/generator';
 import { Rng } from '../src/engine/rng';
 import { store } from '../src/engine/state';
 import { WIN_BANK, WIN_WEIRD } from '../src/ui/windows';
+import { allGames } from '../src/minigames/core';
+import '../src/minigames/games';
+import { notebook } from '../src/sim/notebook';
 import type { Choice, EndingAxes } from '../src/narrative/types';
 
 let pass = 0;
@@ -287,6 +290,53 @@ for (const win of [...WIN_BANK, ...WIN_WEIRD]) {
 }
 const winIds = new Set([...WIN_BANK, ...WIN_WEIRD].map((x) => x.id));
 check('id окон уникальны', winIds.size === WIN_BANK.length + WIN_WEIRD.length);
+
+// ═══════════════════ 7b. микроигры
+
+group('7b. Микроигры');
+const games = allGames();
+console.log(`  микроигр: ${games.length}`);
+check('микроигр ≥ 12', games.length >= 12, String(games.length));
+const gids = new Set<string>();
+for (const g of games) {
+  check(`${g.id}: уникален`, !gids.has(g.id));
+  gids.add(g.id);
+  check(`${g.id}: глагол на заставке одно слово с «!»`, /^[А-ЯЁ]+!$/.test(g.verb), g.verb);
+  check(`${g.id}: пояснение короткое`, g.brief.length > 5 && g.brief.length <= 60, `${g.brief.length}`);
+  check(`${g.id}: длительность 5–16 с`, g.seconds >= 5 && g.seconds <= 16, String(g.seconds));
+  check(`${g.id}: есть награда или штраф`, !!g.win || !!g.lose);
+  if (g.fromNight) check(`${g.id}: порог ночи в пределах игры`, g.fromNight >= 1 && g.fromNight <= 7);
+}
+const early = games.filter((g) => (g.fromNight ?? 1) <= 1);
+check('в первую ночь доступно ≥ 5 микроигр', early.length >= 5, String(early.length));
+const avg = games.reduce((a, g) => a + g.seconds, 0) / games.length;
+console.log(`  средняя длительность: ${avg.toFixed(1)} с · доступно в первую ночь: ${early.length}`);
+check('средняя длительность микроигры ≤ 12 с', avg <= 12, avg.toFixed(1));
+
+// ═══════════════════ 7c. блокнот
+
+group('7c. Блокнот');
+let notable = 0;
+for (const d of ALL_DIALOGUES)
+  for (const n of Object.values(d.nodes))
+    for (const sp of n.incoming) if (sp.note) notable++;
+console.log(`  сюжетных реплик, помеченных для блокнота: ${notable}`);
+check('в сюжете есть что записывать', notable >= 5, String(notable));
+const noteIds = new Set<string>();
+for (const d of ALL_DIALOGUES)
+  for (const n of Object.values(d.nodes))
+    for (const sp of n.incoming)
+      if (sp.note) {
+        check(`заметка ${sp.note.id} уникальна`, !noteIds.has(sp.note.id));
+        noteIds.add(sp.note.id);
+      }
+notebook.wipe();
+check('пустой блокнот даёт свой вердикт', notebook.verdict().title === 'ничего');
+for (let i = 0; i < 9; i++)
+  notebook.add({ id: `t${i}`, text: 'тест', cat: 'absurd', from: 'тест' });
+check('наполненный блокнот меняет вердикт', notebook.verdict().title !== 'ничего');
+check('вердикт учитывает доминирующую тему', notebook.dominant() === 'absurd');
+notebook.wipe();
 
 // ═══════════════════ 8. клиенты
 

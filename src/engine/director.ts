@@ -12,6 +12,9 @@
 import { Terminal, lid, type QueueRow } from '../ui/terminal';
 import { CodexView } from '../ui/codexview';
 import { WindowManager, pickWindow } from '../ui/windows';
+import { playMini, pickGame, applyMiniResult, resetStreak, gameById } from '../minigames/core';
+import '../minigames/games';
+import { notebook, type NoteCat } from '../sim/notebook';
 import { el, sleep } from '../ui/dom';
 import { bus, EV } from './bus';
 import { store } from './state';
@@ -35,7 +38,7 @@ import { BOSSES } from '../bosses/defs';
 import { HORROR_SCENES } from '../horror/triggers';
 import { COMFORT_SCENES } from '../comfort/scenes';
 import { syncWeirdClass } from '../horror/glitch';
-import { showNightReport, showEnding, openDossier, openGallery } from '../ui/panels';
+import { showNightReport, showEnding, openDossier, openGallery, openNotebook } from '../ui/panels';
 import { show as toast } from '../ui/toast';
 import type { Choice, ClientOutcome, Dialogue, IncomingSpec, Node } from '../narrative/types';
 import type { SceneApi } from './scene';
@@ -89,6 +92,8 @@ export class Director {
     bus.on('win:more', () => this.popup());
     bus.on('win:quiz', () => this.quizResult());
     bus.on('ui:dossier', () => openDossier());
+    bus.on('notebook:changed', () => this.term.setNotes(notebook.count()));
+    bus.on('ui:notebook', () => openNotebook());
     bus.on(EV.toast, () => void 0);
   }
 
@@ -100,6 +105,9 @@ export class Director {
     store.curStat();
     store.s.horrorBudget = Math.max(0, store.s.horrorBudget - 1);
     this.nightOver = false;
+    resetStreak();
+    notebook.load();
+    this.term.setNotes(notebook.count());
     this.slots = [];
     this.active = null;
     syncWeirdClass();
@@ -277,9 +285,51 @@ export class Director {
 
   private popup(): void {
     if (this.wm.count() > 5) return;
+    // Треть всплывающих окон — не шум, а работа: внутри микрозадача.
+    if (store.s.rng.chance(0.38)) {
+      void this.taskWindow();
+      return;
+    }
     const spec = pickWindow(store.s.rng, store.get('weird'));
     this.wm.spawn(spec);
     store.add('stress', 0.6);
+    this.syncWindowStat();
+  }
+
+  /** Окно с микроигрой. Можно не открывать — но тогда оно висит и мешает. */
+  private async taskWindow(): Promise<void> {
+    const g = pickGame(store.s.rng, store.s.shift);
+    const titles = [
+      'СИСТЕМА · задача оператору',
+      'АВТОЗАДАЧА · требуется действие',
+      'ЭКСПЛУАТАЦИЯ · проверка',
+      'ОТДЕЛ КАЧЕСТВА · контрольное задание',
+    ];
+    let uid = '';
+    uid = this.wm.spawnTask(store.s.rng.pick(titles), (body) => {
+      void playMini(body, g).then((r) => {
+        applyMiniResult(g, r.ok, r.streak);
+        this.syncWindowStat();
+        toast({
+          text: r.ok
+            ? r.streak > 1
+              ? `Задача закрыта. Серия ×${r.streak}`
+              : 'Задача закрыта'
+            : 'Задача провалена',
+          icon: r.ok ? '✓' : '✕',
+          kind: r.ok ? 'good' : 'bad',
+        });
+        window.setTimeout(() => this.wm.close(uid), 420);
+      });
+    });
+    this.syncWindowStat();
+  }
+
+  /** Сколько окон висит — это видно в строке показателей и это мешает. */
+  private syncWindowStat(): void {
+    const n = this.wm.count();
+    this.term.setWindows(n);
+    if (n >= 4) store.add('stress', 0.5);
   }
 
   private quizResult(): void {
@@ -345,6 +395,17 @@ export class Director {
 
   // ═══════════════════════════ процедурное обращение
 
+  /** Микроигра прямо в поле ответа — «пока абонент ищет кабель». */
+  private async interlude(reason: string): Promise<void> {
+    const g = pickGame(store.s.rng, store.s.shift);
+    this.term.setReplyLabel(reason);
+    const box = el('div');
+    this.term.takeOver(box);
+    const r = await playMini(box, g);
+    applyMiniResult(g, r.ok, r.streak);
+    this.term.syncStats();
+  }
+
   private async runGenerated(s: Slot, t: GenTicket): Promise<void> {
     this.busy = true;
     this.term.setHeader({
@@ -355,8 +416,16 @@ export class Director {
     });
     this.term.setReplyLabel('читает…');
 
-    for (const line of t.opening) {
-      await this.incoming(t.name, line, t.weird && line === t.opening[t.opening.length - 1] ? 'glitch-text' : undefined);
+    for (let i = 0; i < t.opening.length; i++) {
+      const line = t.opening[i];
+      const last = i === t.opening.length - 1;
+      await this.incoming(
+        t.name,
+        line,
+        t.weird && last ? 'glitch-text' : undefined,
+        // Запоминающаяся реплика — её можно забрать в блокнот.
+        t.noteFor(i) ?? undefined,
+      );
     }
 
     let stage = 1;
@@ -370,6 +439,11 @@ export class Director {
 
       if (picked.probe && stage === 1) {
         stage = 2;
+        // Пока абонент ходит смотреть — руки заняты чем-то ещё.
+        if (store.s.rng.chance(0.42)) {
+          await this.incoming(t.name, store.s.rng.pick(['секунду, пойду посмотрю', 'ща гляну', 'подождите, схожу']));
+          await this.interlude('абонент отошёл');
+        }
         for (const l of t.probeLines) await this.incoming(t.name, l);
         continue;
       }
@@ -575,7 +649,12 @@ export class Director {
 
   // ═══════════════════════════ ввод-вывод реплик
 
-  private async incoming(name: string, text: string, glitch?: string): Promise<void> {
+  private async incoming(
+    name: string,
+    text: string,
+    glitch?: string,
+    note?: { id: string; cat: NoteCat },
+  ): Promise<void> {
     const who = name;
     this.term.showTyping(who);
     this.term.setSub('печатает…', true);
@@ -583,7 +662,7 @@ export class Director {
     await sleep(ms);
     this.term.hideTyping();
     this.term.setSub('в сети', true);
-    this.term.add({ id: lid(), who, name, text, time: store.s.clockMin, glitch });
+    this.term.add({ id: lid(), who, name, text, time: store.s.clockMin, glitch, note });
   }
 
   /** Алёна печатает ответ — со звуком клавиатуры, потом он уходит в ленту. */
@@ -623,6 +702,7 @@ export class Director {
       voiceSeconds: spec.voiceSeconds,
       file: spec.file,
       glitch: spec.glitch,
+      note: spec.note,
     });
   }
 
@@ -849,6 +929,7 @@ export class Director {
     endNight?: boolean;
     ending?: boolean;
     popup?: string;
+    mini?: string;
   }): Promise<void> {
     if (opts.night) {
       store.s.shift = opts.night;
@@ -857,8 +938,19 @@ export class Director {
     for (const f of opts.flags ?? []) store.flag(f);
     for (const [k, v] of Object.entries(opts.scales ?? {})) store.set(k as never, v);
     syncWeirdClass();
+    if (opts.mini) {
+      const g = gameById(opts.mini);
+      if (g) {
+        this.wm.spawnTask('СИСТЕМА · задача оператору', (body) => {
+          void playMini(body, g);
+        });
+      }
+      return;
+    }
     if (opts.popup) {
-      this.popup();
+      const spec = pickWindow(store.s.rng, store.get('weird'));
+      this.wm.spawn(spec);
+      this.syncWindowStat();
       return;
     }
     if (opts.scene) {

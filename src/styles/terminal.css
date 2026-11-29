@@ -670,3 +670,25 @@ body.w3 .term { animation: creep 7s ease-in-out infinite; }
 @keyframes creep {
   50% { filter: hue-rotate(-6deg); }
 }
+
+
+/* ── кнопка «записать в блокнот» */
+.note-btn {
+  align-self: flex-end;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 2px;
+  border: 1px dashed currentColor;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.35;
+  transition: opacity 120ms, transform 120ms var(--ease-snap), background 120ms;
+}
+.line:hover .note-btn { opacity: 1; }
+.note-btn:hover { transform: scale(1.18); background: rgba(255, 255, 255, 0.08); }
+.note-btn.done { border-style: solid; opacity: 1; pointer-events: none; }
+
+/* ── счётчик открытых окон в строке показателей */
+.stat.wins .sv { color: var(--amber); }
+.stat.wins.jam .sv { color: var(--blood); animation: statWarn 0.9s ease-in-out infinite; }

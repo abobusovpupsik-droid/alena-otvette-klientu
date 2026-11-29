@@ -1,4 +1,5 @@
 import type { Dialogue } from '../types';
+import { NIGHT0 } from './night0';
 import { SHIFT1 } from './night1';
 import { SHIFT2 } from './night2';
 import { SHIFT3 } from './night3';
@@ -9,6 +10,7 @@ import { SHIFT5 as NIGHT7 } from './night7';
 
 /** Сюжетный костяк: семь ночей. Между якорями режиссёр вставляет процедурные обращения. */
 export const ALL_DIALOGUES: Dialogue[] = [
+  ...NIGHT0,
   ...SHIFT1,
   ...SHIFT2,
   ...SHIFT3,

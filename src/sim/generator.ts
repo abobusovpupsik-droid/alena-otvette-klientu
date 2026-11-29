@@ -56,6 +56,9 @@ export interface GenTicket {
   trust: number;
   /** сообщения первой стадии */
   opening: string[];
+  /** какие из них можно записать в блокнот */
+  notes: (null | { id: string; cat: 'people' | 'absurd' | 'fear' | 'system' | 'warm' })[];
+  noteFor(i: number): { id: string; cat: 'people' | 'absurd' | 'fear' | 'system' | 'warm' } | null;
   /** реакция на уточняющий вопрос */
   probeLines: string[];
   /** варианты первой стадии */
@@ -83,12 +86,18 @@ export function generateTicket(rng: Rng, night: number, index: number): GenTicke
 
   // ── первая стадия: приветствие + улика + шум
   const opening: string[] = [];
-  opening.push(v(arch, rng.pick(arch.greet)));
-  opening.push(v(arch, rng.pick(problem.clues)));
-  if (rng.chance(0.62)) opening.push(v(arch, rng.pick(arch.filler)));
-  if (rng.chance(0.3)) opening.push(v(arch, rng.pick(QUIRKS)));
+  const notes: GenTicket['notes'] = [];
+  const uid = `${night}_${index}_${rng.int(1000, 9999)}`;
+  const push = (text: string, cat?: 'people' | 'absurd' | 'fear' | 'system' | 'warm'): void => {
+    opening.push(text);
+    notes.push(cat ? { id: `n_${uid}_${opening.length}`, cat } : null);
+  };
+  push(v(arch, rng.pick(arch.greet)));
+  push(v(arch, rng.pick(problem.clues)));
+  if (rng.chance(0.62)) push(v(arch, rng.pick(arch.filler)), 'people');
+  if (rng.chance(0.34)) push(v(arch, rng.pick(QUIRKS)), 'absurd');
   const weird = weirdLevel > 40 && rng.chance(0.13);
-  if (weird) opening.push(rng.pick(WEIRD_LINES));
+  if (weird) push(rng.pick(WEIRD_LINES), 'fear');
 
   const probeLines: string[] = [v(arch, problem.probeAnswer)];
   if (rng.chance(0.34)) probeLines.push(v(arch, rng.pick(arch.filler)));
@@ -134,6 +143,10 @@ export function generateTicket(rng: Rng, night: number, index: number): GenTicke
     patience: Math.round(arch.patience * patMul * nightMul),
     trust: clamp(arch.trust + rng.int(-10, 10), 0, 100),
     opening,
+    notes,
+    noteFor(i: number) {
+      return notes[i] ?? null;
+    },
     probeLines,
     stage1,
     stage2,

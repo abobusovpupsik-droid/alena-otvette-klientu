@@ -13,6 +13,7 @@ import { codex } from '../narrative/codex';
 import { ENDINGS, AXIS_LABEL, AXIS_VALUE, TOTAL_ENDINGS } from '../narrative/endings';
 import { COURSE_PRICE, RATE_PER_HOUR, freedomProgress, moneyVerdict, type ShiftPay } from '../sim/economy';
 import { saveSettings } from '../engine/save';
+import { notebook, CAT_COLOR, CAT_LABEL, type NoteCat } from '../sim/notebook';
 import type { ScaleId } from '../narrative/types';
 
 function host(): HTMLElement {
@@ -64,6 +65,7 @@ function sheet(
 
 const TABS = (): { label: string; on?: boolean; go: () => void }[] => [
   { label: 'Досье', go: openDossier },
+  { label: 'Блокнот', go: openNotebook },
   { label: 'Разбор решений', go: openLedger },
   { label: 'Финалы', go: openGallery },
   { label: 'Настройки', go: openSettings },
@@ -178,6 +180,66 @@ export function openLedger(): void {
                   .join('')}</div>`
               : '');
           b.appendChild(n);
+        }
+      },
+      tabs,
+    ),
+  );
+}
+
+// ═══════════════════════ блокнот
+
+export function openNotebook(): void {
+  const tabs = TABS();
+  tabs[1].on = true;
+  notebook.load();
+  host().appendChild(
+    sheet(
+      'Блокнот',
+      (b) => {
+        const by = notebook.byCat();
+        const v = notebook.verdict();
+        const intro = el('div');
+        intro.style.cssText = 'font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:14px';
+        intro.innerHTML = rich(
+          'Реплики, которые вы сохранили значком **✎**. Из этого Алёна делает игру. ' +
+            'Блокнот не стирается между прохождениями.',
+        );
+        b.appendChild(intro);
+
+        const cats = el('div');
+        cats.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px';
+        for (const k of Object.keys(by) as NoteCat[]) {
+          const c = el('span');
+          c.style.cssText = `font-family:var(--f-mono);font-size:11px;padding:5px 10px;border:1px solid ${CAT_COLOR[k]};color:${CAT_COLOR[k]}`;
+          c.textContent = `${CAT_LABEL[k]} · ${by[k]}`;
+          cats.appendChild(c);
+        }
+        b.appendChild(cats);
+
+        const verdict = el('div');
+        verdict.style.cssText =
+          'padding:14px 16px;background:var(--panel-2);border-left:3px solid var(--amber);margin-bottom:18px';
+        verdict.innerHTML =
+          `<div style="font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.6px;color:var(--ink-3);text-transform:uppercase">что получается</div>` +
+          `<div style="font-family:var(--f-display);font-size:21px;letter-spacing:1.2px;margin:4px 0 6px">${esc(v.title)}</div>` +
+          `<div style="font-size:13.5px;line-height:1.55;color:var(--ink-2)">${esc(v.line)}</div>`;
+        b.appendChild(verdict);
+
+        if (!notebook.count()) {
+          b.appendChild(el('div', 'gauge-why', 'Пока пусто. Значок ✎ появляется у реплик, которые стоит сохранить.'));
+          return;
+        }
+        const list = notebook.notes.slice().reverse();
+        for (const n of list) {
+          const row = el('div');
+          row.style.cssText = `padding:9px 12px;margin-bottom:6px;background:var(--panel-2);border-left:3px solid ${CAT_COLOR[n.cat]}`;
+          row.innerHTML =
+            `<div style="font-family:var(--f-mono);font-size:10px;color:var(--ink-3);letter-spacing:0.8px;text-transform:uppercase">${esc(
+              n.from,
+            )} · ночь ${n.night} · ${esc(CAT_LABEL[n.cat])}</div>` +
+            `<div style="font-size:13.5px;line-height:1.5;margin-top:3px">«${esc(n.text)}»</div>`;
+          b.appendChild(row);
         }
       },
       tabs,

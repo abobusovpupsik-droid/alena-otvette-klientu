@@ -14,7 +14,7 @@ import type { Rng } from '../engine/rng';
 
 export interface WinSpec {
   id: string;
-  kind: 'ad' | 'alert' | 'sys' | 'banner' | 'helper';
+  kind: 'ad' | 'alert' | 'sys' | 'banner' | 'helper' | 'task';
   title: string;
   icon?: string;
   html: string;
@@ -158,6 +158,32 @@ export class WindowManager {
         this.close(uid);
         break;
     }
+  }
+
+  /**
+   * Окно-задача: внутри живёт микроигра. Это и есть ответ на вопрос
+   * «зачем здесь всплывашки» — они доставляют работу, а не только шум.
+   */
+  spawnTask(title: string, build: (body: HTMLElement) => void, w = 330): string {
+    const uid = `task#${++this.seq}`;
+    const win = el('div', 'win task');
+    win.style.width = `${w}px`;
+    const host = this.layer.getBoundingClientRect();
+    win.style.left = `${Math.round(30 + this.rng() * Math.max(60, host.width - w - 60))}px`;
+    win.style.top = `${Math.round(40 + this.rng() * Math.max(60, host.height - 300))}px`;
+    win.style.zIndex = String(++this.z);
+    const bar = el('div', 'win-bar');
+    bar.innerHTML = `<span class="wt">${esc(title)}</span>`;
+    win.appendChild(bar);
+    const body = el('div', 'win-body');
+    win.appendChild(body);
+    this.makeDraggable(win, bar);
+    win.addEventListener('pointerdown', () => (win.style.zIndex = String(++this.z)));
+    this.layer.appendChild(win);
+    this.open.set(uid, win);
+    sfx.windowOpen();
+    build(body);
+    return uid;
   }
 
   close(uid: string, spec?: WinSpec): void {

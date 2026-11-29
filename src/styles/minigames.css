@@ -1,0 +1,324 @@
+/* ═══════════════════════════════════════════════════════════════
+   Микроигры. Громкая граница важнее самой игры: заставка с глаголом,
+   полоса времени, резкий итог. Внутри — предельно просто.
+   ═══════════════════════════════════════════════════════════════ */
+
+.mini {
+  position: relative;
+  min-height: 186px;
+  background: #06030c;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+/* ── заставка */
+.mini-card {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: repeating-linear-gradient(135deg, #1a0320 0 14px, #240530 14px 28px);
+  animation: miniIn 180ms var(--ease-snap);
+}
+.mini-card.out {
+  animation: miniOut 280ms ease forwards;
+  pointer-events: none;
+}
+@keyframes miniIn {
+  from { transform: scale(1.25); opacity: 0; }
+}
+@keyframes miniOut {
+  to { transform: scale(0.82) translateY(-14px); opacity: 0; }
+}
+.mini-card .mv {
+  position: relative;
+  font-family: var(--f-display);
+  font-size: clamp(30px, 4.6vw, 52px);
+  letter-spacing: 2px;
+  color: #fff;
+  text-transform: uppercase;
+  animation: verbPop 420ms var(--ease-snap);
+}
+.mini-card .mv::before,
+.mini-card .mv::after {
+  content: attr(data-t);
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+}
+.mini-card .mv::before { color: #ff0044; transform: translate(-2.5px, 0); }
+.mini-card .mv::after { color: #00e6ff; transform: translate(2.5px, 0); }
+@keyframes verbPop {
+  0% { transform: scale(0.4) rotate(-7deg); }
+  60% { transform: scale(1.14) rotate(2deg); }
+  100% { transform: scale(1); }
+}
+.mini-card .mb {
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--amber);
+  letter-spacing: 0.6px;
+  text-align: center;
+  max-width: 88%;
+}
+
+/* ── сцена и полоса времени */
+.mini-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 10px;
+  animation: miniIn 200ms var(--ease);
+}
+.mini-bar {
+  flex: 0 0 auto;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.mini-bar > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--mint);
+  transition: background 200ms;
+}
+
+/* ── итог */
+.mini-res {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  animation: miniIn 140ms steps(2);
+}
+.mini-res.ok { background: rgba(14, 60, 34, 0.94); }
+.mini-res.no { background: rgba(70, 8, 16, 0.94); }
+.mini-res .mr {
+  font-family: var(--f-display);
+  font-size: 34px;
+  letter-spacing: 3px;
+  color: #fff;
+}
+.mini-res.ok .mr { color: var(--mint); }
+.mini-res.no .mr { color: var(--blood); }
+.mini-res .ms {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--amber);
+  letter-spacing: 1.4px;
+}
+
+/* ── общие элементы */
+.mg-q {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: center;
+  line-height: 1.35;
+}
+.mg-btn {
+  padding: 7px 12px;
+  background: #170d24;
+  border: 1px solid var(--line-2);
+  font-family: var(--f-mono);
+  font-size: 12.5px;
+  color: var(--ink);
+  transition: background 90ms, border-color 90ms;
+}
+.mg-btn:hover { background: #241437; border-color: var(--magenta); }
+.mg-btn.wide { width: 100%; text-align: center; }
+.mg-canvas {
+  width: 100%;
+  max-width: 300px;
+  image-rendering: pixelated;
+  border: 1px solid var(--line-2);
+}
+
+/* патч-корд */
+.mg-patch { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.mg-plug {
+  width: 46px;
+  height: 26px;
+  border-radius: 3px;
+  position: relative;
+  box-shadow: 0 0 18px currentColor;
+}
+.mg-plug span {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 11px;
+  background: inherit;
+}
+.mg-ports { display: flex; gap: 10px; }
+.mg-port {
+  width: 46px;
+  height: 40px;
+  border: 2px solid;
+  background: #0d0714;
+  display: grid;
+  place-items: center;
+  transition: transform 90ms;
+}
+.mg-port i { display: block; width: 20px; height: 10px; border-radius: 2px; opacity: 0.4; }
+.mg-port:hover { transform: translateY(-3px); }
+.mg-port:hover i { opacity: 1; }
+.mg-port.hit { box-shadow: 0 0 22px var(--mint); }
+.mg-port.miss { box-shadow: 0 0 22px var(--blood); }
+
+/* таблица */
+.mg-table, .mg-mail, .mg-diff { display: flex; flex-direction: column; gap: 3px; width: 100%; max-width: 310px; }
+.mg-row, .mg-mailrow, .mg-diffrow {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 8px;
+  background: #130b1e;
+  border-left: 2px solid var(--line-2);
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.3;
+  transition: background 90ms, border-color 90ms;
+}
+.mg-row:hover, .mg-mailrow:hover, .mg-diffrow:hover {
+  background: #1f1230;
+  border-left-color: var(--magenta);
+}
+.mg-row b { font-family: var(--f-mono); color: var(--cyan); flex: 0 0 auto; min-width: 66px; }
+.mg-row span, .mg-mailrow span { color: var(--ink-2); }
+.mg-mailrow b { font-family: var(--f-mono); color: var(--amber); font-size: 10.5px; display: block; }
+.mg-mailrow { flex-direction: column; gap: 1px; }
+.mg-diffrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mg-diffrow span:last-child { color: var(--ink); }
+
+/* полоса-бегунок */
+.mg-track {
+  position: relative;
+  width: 100%;
+  max-width: 300px;
+  height: 26px;
+  background: #0d0714;
+  border: 1px solid var(--line-2);
+}
+.mg-zone { position: absolute; top: 0; bottom: 0; background: rgba(61, 220, 151, 0.3); border-left: 1px solid var(--mint); border-right: 1px solid var(--mint); }
+.mg-cursor { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--magenta); box-shadow: 0 0 10px var(--magenta); }
+
+/* кот */
+.mg-cat { font-size: 42px; line-height: 1; transition: transform 60ms linear; }
+.mg-hold { width: 100%; max-width: 240px; height: 8px; background: rgba(255, 255, 255, 0.1); }
+.mg-hold > i { display: block; height: 100%; width: 0; background: var(--amber); }
+
+/* сетки */
+.mg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mg-cell {
+  aspect-ratio: 1;
+  font-size: 26px;
+  background: #130b1e;
+  border: 1px solid var(--line-2);
+  display: grid;
+  place-items: center;
+  transition: background 90ms, transform 90ms;
+}
+.mg-cell:hover { background: #241437; transform: scale(1.06); }
+.mg-grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; width: 100%; max-width: 290px; }
+
+/* печать */
+.mg-type {
+  font-family: var(--f-mono);
+  font-size: 16px;
+  letter-spacing: 1.4px;
+  line-height: 1.7;
+  text-align: center;
+  max-width: 300px;
+}
+.mg-type span { color: var(--ink-3); }
+.mg-type span.ok { color: var(--mint); }
+.mg-type span.no { color: var(--blood); background: rgba(255, 59, 48, 0.18); }
+.mg-type span.cur { color: #fff; background: var(--magenta); }
+
+/* телефон */
+.mg-memo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 10px;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+  max-width: 290px;
+}
+
+/* частота */
+.mg-slider { width: 100%; max-width: 300px; accent-color: var(--magenta); }
+
+/* цитата */
+.mg-quote {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  font-style: italic;
+  max-width: 310px;
+  text-align: center;
+  border-left: 2px solid var(--violet);
+  padding-left: 8px;
+}
+
+/* дыхание */
+.mg-ring {
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  border: 3px solid var(--cyan);
+  box-shadow: 0 0 24px rgba(25, 227, 255, 0.3) inset;
+}
+
+/* поле с окнами */
+.mg-field { position: relative; width: 100%; height: 130px; background: #0a0612; border: 1px solid var(--line-2); overflow: hidden; }
+.mg-pop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 7px;
+  background: #c6c6c6;
+  border: 2px solid;
+  border-color: #fff #4a4a4a #4a4a4a #fff;
+  color: #111;
+  font-size: 9.5px;
+  font-weight: 700;
+  animation: miniIn 120ms var(--ease-snap);
+}
+.mg-pop b {
+  width: 14px;
+  height: 12px;
+  background: #ddd;
+  border: 1px solid #4a4a4a;
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  cursor: pointer;
+}
+.mg-pop b:hover { background: var(--blood); color: #fff; }
+
+/* ── окно «задача от системы» */
+.win.task .win-bar { background: linear-gradient(90deg, #7a3a00, #d47a1a); }
+.win.task .win-body { padding: 0; display: block; }
+.win.task .mini { min-height: 196px; }
+
+/* ── серия в строке показателей */
+.stat.streak .sv { color: var(--amber); }

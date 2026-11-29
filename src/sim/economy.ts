@@ -1,6 +1,7 @@
 /**
  * Экономика. Все цифры из §7 REFERENCES: ночная ставка, бонус за решённый
- * диалог, штраф за жалобу, аренда, курс. Это и есть «путь к свободе».
+ * диалог, штраф за жалобу, аренда. Цель — не вещь, а время: три месяца
+ * без работы, чтобы доделать игру к приёму заявок на фестиваль 1 марта.
  */
 import { store } from '../engine/state';
 
@@ -12,7 +13,9 @@ export const FINE_COMPLAINT = 850;
 export const FINE_ABANDONED = 320;
 export const FINE_ESCALATION = 160;
 export const RENT = 18000;
-export const COURSE_PRICE = 42000;
+/** Три месяца жизни без смен: аренда + еда по минимуму. Столько стоит доделать игру. */
+export const FREEDOM_PRICE = 42000;
+export const COURSE_PRICE = FREEDOM_PRICE;
 export const SUPERVISOR_RATE = 310;
 
 export interface ShiftPay {
@@ -73,8 +76,8 @@ export function freedomProgress(): number {
 export function moneyVerdict(): string {
   const m = store.get('money');
   if (m < 0) return `Долг ${Math.abs(Math.round(m)).toLocaleString('ru-RU')} ₽`;
-  if (m >= COURSE_PRICE) return 'Хватает на курс';
+  if (m >= COURSE_PRICE) return 'Хватает. Можно писать заявление';
   const left = COURSE_PRICE - m;
   const perShift = RATE_PER_HOUR * SHIFT_HOURS + 5 * BONUS_RESOLVED;
-  return `До курса ${Math.round(left).toLocaleString('ru-RU')} ₽ — примерно ${Math.ceil(left / perShift)} смен`;
+  return `До трёх месяцев ${Math.round(left).toLocaleString('ru-RU')} ₽ — примерно ${Math.ceil(left / perShift)} смен`;
 }

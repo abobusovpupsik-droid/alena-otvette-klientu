@@ -87,6 +87,34 @@ for (let i = 0; i < 3; i++) {
 }
 await sleep(500);
 await shot('r07-popups');
+await page.evaluate(() => window.__alena.director.wm.closeAll());
+await sleep(400);
+
+// микроигры: заставка и сама игра
+for (const id of ['patch', 'findcode', 'reboot', 'captcha', 'typing', 'cat', 'phish', 'tune']) {
+  await page.evaluate((g) => { window.__alena.director.debugJump({ mini: g }); }, id);
+  await sleep(650);
+  await shot(`m-${id}-card`);
+  await sleep(1000);
+  await shot(`m-${id}`);
+  await sleep(700);
+  await page.evaluate(() => window.__alena.director.wm.closeAll());
+  await sleep(250);
+}
+
+// блокнот
+await page.evaluate(() => {
+  const n = window.__alena.notebook;
+  n.add({ id: 'demo1', text: 'у меня сломался подстаканник на системном блоке, он по гарантии?', cat: 'absurd', from: 'Валерий П.' });
+  n.add({ id: 'demo2', text: 'и не открывай дверь', cat: 'fear', from: 'Арсен' });
+  n.add({ id: 'demo3', text: 'ты поешь там, я знаю, как это', cat: 'warm', from: 'Нина Степановна' });
+  n.add({ id: 'demo4', text: 'не спорь со Сводом, он всё равно победит', cat: 'system', from: 'Света' });
+  window.__alena.openNotebook();
+});
+await sleep(800);
+await shot('r11-notebook');
+await page.evaluate(() => document.querySelector('.sheet .x')?.click());
+await sleep(300);
 
 // боссфайт
 await page.evaluate(() => {

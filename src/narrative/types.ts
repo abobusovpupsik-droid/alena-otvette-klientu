@@ -188,6 +188,8 @@ export interface IncomingSpec {
   cond?: Condition;
   /** глитч-класс для хоррора */
   glitch?: string;
+  /** реплику можно записать в блокнот Алёны */
+  note?: { id: string; cat: 'people' | 'absurd' | 'fear' | 'system' | 'warm' };
 }
 
 export type MessageKind =

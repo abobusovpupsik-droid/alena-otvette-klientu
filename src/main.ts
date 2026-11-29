@@ -1,6 +1,7 @@
 import './styles/theme.css';
 import './styles/terminal.css';
 import './styles/codex.css';
+import './styles/minigames.css';
 import './styles/ui.css';
 
 import { el, esc, installGrain } from './ui/dom';
@@ -12,8 +13,9 @@ import { Director, NIGHT_TITLES, TOTAL_NIGHTS } from './engine/director';
 import { codex } from './narrative/codex';
 import { syncWeirdClass } from './horror/glitch';
 import { randomSeed, dailySeed, seedFromString } from './engine/rng';
-import { openGallery, openDossier, openSettings, openLedger } from './ui/panels';
+import { openGallery, openDossier, openSettings, openLedger, openNotebook } from './ui/panels';
 import { TOTAL_ENDINGS } from './narrative/endings';
+import { notebook } from './sim/notebook';
 import type { Difficulty } from './narrative/types';
 
 // ════════════════════════════ комната
@@ -76,6 +78,7 @@ const mug = deskItem('☕', 'кружка', () => {
   store.add('stress', -1.5);
 });
 const dossier = deskItem('🗂', 'досье', () => openDossier());
+const note = deskItem('📓', 'блокнот', () => openNotebook());
 const ledger = deskItem('📋', 'разбор', () => openLedger());
 const gear = deskItem('⚙', 'настройки', () => openSettings());
 const ticker = el('div', 'desk-ticker');
@@ -84,7 +87,7 @@ ticker.innerHTML =
   `перерыв 15 минут фиксируется в системе · рабочее место 7 выведено из эксплуатации 15.11 · ` +
   `на территории промзоны замечены волки · спасибо за вашу работу · <b>ЛАСТОЧКА ТЕЛЕКОМ</b> · ` +
   `оцените, пожалуйста, качество обслуживания · </span>`;
-plate.append(mug, dossier, ledger, ticker, gear);
+plate.append(mug, note, dossier, ledger, ticker, gear);
 
 // предупреждение на узких экранах
 const narrow = el('div', 'narrow-warning');
@@ -240,7 +243,9 @@ window.addEventListener('pointerdown', unlock);
 window.addEventListener('keydown', unlock);
 
 // отладочный мост (используется визуальным QA)
-(window as unknown as Record<string, unknown>).__alena = { store, director, codex, NIGHT_TITLES, TOTAL_NIGHTS };
+(window as unknown as Record<string, unknown>).__alena = {
+  store, director, codex, notebook, openNotebook, NIGHT_TITLES, TOTAL_NIGHTS,
+};
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {

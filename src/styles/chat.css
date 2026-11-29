@@ -1,0 +1,949 @@
+/* ───────────────────────────────────────────────────────────────
+   Чат. Геометрия взята из разбора скриншотов + известных токенов
+   Telegram: радиус пузыря 17–18, «ближний» радиус 6–7 для серии,
+   хвост только у последнего сообщения в серии, время и галочки
+   внутри пузыря в потоке текста.
+   ─────────────────────────────────────────────────────────────── */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+}
+
+/* ── Шапка (плавающая пилюля) ─────────────────────────────────── */
+.tg-header {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(8px + var(--safe-top)) 10px 8px;
+  flex: 0 0 auto;
+}
+.hdr-back {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 14px 0 8px;
+  border-radius: 999px;
+  background: var(--float);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  font-weight: 600;
+  font-size: 16px;
+  color: #fff;
+  flex: 0 0 auto;
+  transition: transform var(--dur) var(--ease-spring);
+}
+.hdr-back:active {
+  transform: scale(0.94);
+}
+.hdr-back svg {
+  width: 11px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+.hdr-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--float);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 0 14px;
+  text-align: center;
+}
+.hdr-title .t1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font-weight: 700;
+  font-size: 16.5px;
+  line-height: 1.1;
+  letter-spacing: -0.2px;
+}
+.hdr-title .t1 > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hdr-title .t2 {
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.25;
+  margin-top: 1px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hdr-title .t2.online {
+  color: var(--accent);
+}
+.hdr-title .t2.typing {
+  color: var(--accent);
+}
+.hdr-ava {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+/* ── Закреплённое ─────────────────────────────────────────────── */
+.pinned-bar {
+  position: relative;
+  z-index: 25;
+  margin: 0 10px 2px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--float);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  cursor: pointer;
+  animation: slideDown 260ms var(--ease-spring);
+}
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+.pinned-ticks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 2px;
+  flex: 0 0 auto;
+}
+.pinned-ticks i {
+  display: block;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.3);
+}
+.pinned-ticks i.on {
+  background: var(--accent);
+}
+.pinned-thumb {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: #000;
+}
+.pinned-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pinned-body .p1 {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+}
+.pinned-body .p2 {
+  font-size: 13.5px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pinned-icon {
+  color: var(--text-2);
+  flex: 0 0 auto;
+}
+
+/* ── Лента сообщений ──────────────────────────────────────────── */
+.msg-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: flex-start;
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+}
+.msg-scroll::-webkit-scrollbar {
+  width: 0;
+}
+/* распорка: лента растёт снизу вверх, как в настоящем чате */
+.msg-spacer {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+  animation: popIn 240ms var(--ease-spring);
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+.row.out {
+  justify-content: flex-end;
+}
+.row.in {
+  justify-content: flex-start;
+}
+.row-ava {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  margin-bottom: 1px;
+}
+.row-ava.spacer {
+  visibility: hidden;
+}
+
+/* пузырь */
+.bub {
+  position: relative;
+  max-width: min(78%, 560px);
+  border-radius: var(--bubble-radius);
+  padding: 6px 11px 7px;
+  font-size: var(--msg-size);
+  line-height: 1.32;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.row.in .bub {
+  background: var(--bubble-in);
+  color: var(--text);
+  border-bottom-left-radius: var(--bubble-radius);
+}
+.row.out .bub {
+  background: var(--bubble-out);
+  color: var(--bubble-out-text);
+}
+/* серии: «ближний» радиус */
+.row.in.mid .bub,
+.row.in.first .bub {
+  border-bottom-left-radius: var(--bubble-near);
+}
+.row.in.mid .bub,
+.row.in.last .bub {
+  border-top-left-radius: var(--bubble-near);
+}
+.row.in.only .bub {
+  border-radius: var(--bubble-radius);
+}
+.row.out.mid .bub,
+.row.out.first .bub {
+  border-bottom-right-radius: var(--bubble-near);
+}
+.row.out.mid .bub,
+.row.out.last .bub {
+  border-top-right-radius: var(--bubble-near);
+}
+.row.out.only .bub {
+  border-radius: var(--bubble-radius);
+}
+/* хвост — только у последнего в серии */
+.row.last .bub::after,
+.row.only .bub::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: var(--tail-w);
+  height: 17px;
+  pointer-events: none;
+}
+.row.in.last .bub::after,
+.row.in.only .bub::after {
+  left: calc(var(--tail-w) * -1 + 1px);
+  background: var(--bubble-in-solid);
+  -webkit-mask: radial-gradient(circle at 0 0, transparent 70%, #000 71%);
+  mask: radial-gradient(circle at 0 0, transparent 70%, #000 71%);
+  border-bottom-right-radius: 2px;
+}
+.row.out.last .bub::after,
+.row.out.only .bub::after {
+  right: calc(var(--tail-w) * -1 + 1px);
+  background: var(--bubble-out);
+  -webkit-mask: radial-gradient(circle at 100% 0, transparent 70%, #000 71%);
+  mask: radial-gradient(circle at 100% 0, transparent 70%, #000 71%);
+  border-bottom-left-radius: 2px;
+}
+
+/* имя отправителя + бейдж */
+.bub-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--name-size);
+  font-weight: 700;
+  margin-bottom: 1px;
+  line-height: 1.2;
+}
+.bub-name .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+/* пузырь расширяется под имя отправителя — только у первого в серии */
+.row.in .bub.named {
+  min-width: min(58%, 240px);
+}
+.bub-name .badge {
+  margin-left: auto;
+  padding-left: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--badge-admin);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  opacity: 0.95;
+}
+
+/* цитата-ответ внутри пузыря */
+.quote {
+  display: flex;
+  gap: 7px;
+  align-items: stretch;
+  margin: 2px 0 5px;
+  padding: 4px 8px 4px 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  cursor: pointer;
+}
+.quote .bar {
+  width: 3px;
+  flex: 0 0 auto;
+  border-radius: 2px;
+  background: currentColor;
+}
+.quote .qthumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  align-self: center;
+}
+.quote .qbody {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1px 0;
+}
+.quote .qname {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote .qtext {
+  font-size: 13.5px;
+  color: var(--text);
+  opacity: 0.82;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+
+/* «переслано от» */
+.fwd {
+  font-size: 13.5px;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+.fwd b {
+  font-weight: 700;
+}
+
+/* мета: время + галочки, внутри потока текста */
+.meta {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--meta-size);
+  line-height: 1;
+  margin: 7px 0 -2px 8px;
+  position: relative;
+  top: 4px;
+  white-space: nowrap;
+  user-select: none;
+}
+.row.in .meta {
+  color: var(--meta-in);
+}
+.row.out .meta {
+  color: var(--meta-out);
+}
+.meta .edited {
+  opacity: 0.8;
+}
+.meta .checks {
+  display: inline-flex;
+  color: var(--check);
+}
+.meta .views {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* реакции */
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform 140ms var(--ease-spring);
+}
+.reaction:active {
+  transform: scale(0.9);
+}
+.reaction.mine {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.row.out .reaction {
+  background: rgba(255, 255, 255, 0.18);
+}
+@keyframes reactPop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+.reaction.new {
+  animation: reactPop 340ms var(--ease-spring);
+}
+
+/* стикер (без пузыря) */
+.sticker {
+  font-size: 92px;
+  line-height: 1;
+  padding: 2px 4px;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55));
+  animation: stickerIn 360ms var(--ease-spring);
+  user-select: none;
+}
+@keyframes stickerIn {
+  from {
+    opacity: 0;
+    transform: scale(0.5) rotate(-8deg);
+  }
+}
+.sticker-meta {
+  font-size: var(--meta-size);
+  color: var(--meta-in);
+  align-self: flex-end;
+  margin-bottom: 4px;
+}
+
+/* голосовое */
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 190px;
+  padding: 3px 0 2px;
+}
+.voice-play {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: #fff;
+}
+.row.out .voice-play {
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--bubble-out);
+}
+.voice-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  flex: 1 1 auto;
+}
+.voice-wave i {
+  display: block;
+  width: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.45;
+}
+.voice-wave i.played {
+  opacity: 1;
+}
+.voice-dur {
+  font-size: 12.5px;
+  opacity: 0.8;
+  margin-top: 3px;
+}
+.voice-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+  margin-left: 5px;
+}
+
+/* файл */
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  min-width: 200px;
+}
+.file-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex: 0 0 auto;
+}
+.file-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-size {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+/* фото */
+.bub.photo {
+  padding: 3px;
+  overflow: hidden;
+}
+.bub.photo .ph {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  border-radius: 15px;
+  overflow: hidden;
+  position: relative;
+}
+.bub.photo .cap {
+  padding: 6px 8px 2px;
+  font-size: var(--msg-size);
+}
+.bub.photo .ph .ph-time {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 12px;
+  color: #fff;
+  backdrop-filter: blur(6px);
+}
+
+/* inline-клавиатура бота */
+.inline-kb {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  max-width: min(78%, 560px);
+  width: 100%;
+}
+.row.in .inline-kb {
+  margin-left: 40px;
+}
+.ikb-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 13px;
+  background: var(--btn-inline);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  transition: transform 120ms var(--ease-spring), background 120ms;
+}
+.ikb-btn:active {
+  transform: scale(0.98);
+  background: var(--btn-inline-press);
+}
+.ikb-btn .ext {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 13px;
+  opacity: 0.9;
+}
+.ikb-btn[disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* кнопка «переслать» сбоку от пузыря */
+.fwd-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--float);
+  backdrop-filter: blur(16px);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex: 0 0 auto;
+  align-self: flex-end;
+  margin-bottom: 2px;
+}
+
+/* сервисные строки */
+.svc {
+  align-self: center;
+  margin: 8px auto;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  text-align: center;
+  max-width: 85%;
+}
+.date-div {
+  align-self: center;
+  margin: 10px auto 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+}
+.unread-div {
+  width: calc(100% + 20px);
+  margin: 8px -10px;
+  padding: 6px 0;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(16, 32, 12, 0.72);
+  backdrop-filter: blur(8px);
+}
+[data-theme='classic'] .unread-div {
+  background: rgba(14, 30, 46, 0.78);
+}
+
+.deleted-msg {
+  font-style: italic;
+  opacity: 0.55;
+}
+
+/* «печатает…» */
+.typing-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  animation: popIn 200ms var(--ease-spring);
+}
+.typing-bub {
+  background: var(--bubble-in);
+  border-radius: var(--bubble-radius);
+  padding: 11px 14px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.typing-bub i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-2);
+  animation: tdot 1.05s infinite ease-in-out;
+}
+.typing-bub i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.typing-bub i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+@keyframes tdot {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}
+
+/* аватар-заглушка */
+.ava {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  color: #fff;
+  user-select: none;
+  letter-spacing: 0.2px;
+}
+.ava-0 { background: linear-gradient(140deg, #ff885e, #ff516a); }
+.ava-1 { background: linear-gradient(140deg, #ffcd6a, #ffa85c); }
+.ava-2 { background: linear-gradient(140deg, #82b1ff, #665fff); }
+.ava-3 { background: linear-gradient(140deg, #a0de7e, #54cb68); }
+.ava-4 { background: linear-gradient(140deg, #53edd6, #28c9b7); }
+.ava-5 { background: linear-gradient(140deg, #72d5fd, #2a9ef1); }
+.ava-6 { background: linear-gradient(140deg, #e0a2f3, #d669ed); }
+
+/* ── Композер: список реплик в стиле Telegram ─────────────────── */
+.composer {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 20;
+  padding: 6px 10px calc(8px + var(--safe-bottom));
+}
+.composer-idle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.comp-pill {
+  flex: 1 1 auto;
+  min-height: 46px;
+  border-radius: 999px;
+  background: var(--composer);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  color: var(--composer-hint);
+  font-size: 17px;
+}
+.comp-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--composer);
+  display: grid;
+  place-items: center;
+  color: #d8d8d8;
+  flex: 0 0 auto;
+  transition: transform 120ms var(--ease-spring);
+}
+.comp-btn:active {
+  transform: scale(0.92);
+}
+.comp-btn.menu {
+  width: auto;
+  padding: 0 16px;
+  gap: 7px;
+  display: flex;
+  background: var(--btn-inline);
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+/* список выборов */
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+.choice {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 13px;
+  border-radius: 15px;
+  background: var(--composer);
+  font-size: 15.5px;
+  line-height: 1.3;
+  color: #fff;
+  border-left: 3px solid var(--vc, var(--accent));
+  transition: transform 120ms var(--ease-spring), background 140ms, opacity 140ms;
+  animation: choiceIn 240ms var(--ease-spring) backwards;
+}
+@keyframes choiceIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.choice:nth-child(1) { animation-delay: 0ms; }
+.choice:nth-child(2) { animation-delay: 40ms; }
+.choice:nth-child(3) { animation-delay: 80ms; }
+.choice:nth-child(4) { animation-delay: 120ms; }
+.choice:nth-child(5) { animation-delay: 160ms; }
+.choice:nth-child(6) { animation-delay: 200ms; }
+.choice:hover {
+  background: #2e2e2e;
+}
+.choice:active {
+  transform: scale(0.985);
+}
+.choice .vtag {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--vc);
+  padding-top: 2px;
+  width: 64px;
+}
+.choice .ctext {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.choice .chint {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.choice.secret {
+  background: linear-gradient(100deg, #1a1430, #241a3d);
+  border-left-color: #b86fdb;
+}
+.choice.secret .vtag {
+  color: #c98ae8;
+}
+.choice[disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* цвета голосов */
+.v-protocol { --vc: #62a8ea; }
+.v-empathy  { --vc: #7bc862; }
+.v-meme     { --vc: #e0b24a; }
+.v-aggro    { --vc: #e0574a; }
+.v-ignore   { --vc: #8a8f88; }
+.v-escalate { --vc: #b86fdb; }
+.v-secret   { --vc: #c98ae8; }
+
+/* таймер терпения клиента */
+.patience {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 7px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.patience .bar {
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.patience .bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 240ms linear, background 300ms;
+  border-radius: 2px;
+}
+.patience.warn .bar > i { background: var(--warn); }
+.patience.crit .bar > i { background: var(--danger); }
+.patience.crit { color: var(--danger); }
+
+/* кнопка «наверх» / непрочитанные */
+.jump-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--float);
+  backdrop-filter: blur(16px);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  box-shadow: var(--shadow-float);
+  z-index: 15;
+}
+.jump-btn .cnt {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}

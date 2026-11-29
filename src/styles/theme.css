@@ -1,0 +1,238 @@
+/* ───────────────────────────────────────────────────────────────
+   Токены темы.
+   Значения «night-swallow» сняты пипеткой со скриншотов пользователя
+   (uploads/IMG_5747..5750.png), см. REFERENCES.md §8.5.
+   Тема «classic» — официальная тёмная палитра Telegram.
+   ─────────────────────────────────────────────────────────────── */
+
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Inter',
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --bubble-radius: 18px;
+  --bubble-near: 7px;
+  --tail-w: 9px;
+
+  --msg-size: calc(16px * var(--font-scale, 1));
+  --meta-size: calc(12px * var(--font-scale, 1));
+  --name-size: calc(14.5px * var(--font-scale, 1));
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --dur: 180ms;
+}
+
+/* ── тема «Ночная Ласточка» (скриншот пользователя) ───────────── */
+[data-theme='night-swallow'] {
+  --wallpaper: #040904;
+  --wallpaper-ink: #0c2a07;
+  --wallpaper-ink2: #16360d;
+
+  --bubble-in: rgba(17, 43, 20, 0.92);
+  --bubble-in-solid: #112b14;
+  --bubble-in-hi: #2d402a;
+  --bubble-out: #458428;
+  --bubble-out-hi: #56a033;
+  --bubble-out-text: #ffffff;
+
+  --btn-inline: #55b14a;
+  --btn-inline-press: #468f3d;
+
+  --float: rgba(46, 50, 41, 0.78);
+  --float-solid: #2e3229;
+  --float-border: rgba(255, 255, 255, 0.06);
+
+  --composer: #242424;
+  --composer-text: #ffffff;
+  --composer-hint: #8d8d8d;
+
+  --accent: #55b14a;
+  --accent-soft: rgba(85, 177, 74, 0.18);
+  --link: #6fd26a;
+
+  --text: #ffffff;
+  --text-2: #9aa894;
+  --text-3: #6b7566;
+  --meta-in: #7e9a74;
+  --meta-out: rgba(255, 255, 255, 0.72);
+  --check: #d9ffcf;
+
+  --badge-admin: #49a355;
+  --online: #4dcd5e;
+  --danger: #e0574a;
+  --warn: #e0b24a;
+
+  --list-bg: #0c0f0b;
+  --list-row: transparent;
+  --list-sep: rgba(255, 255, 255, 0.07);
+  --panel: #14180f;
+  --panel-2: #1b2016;
+  --panel-sep: rgba(255, 255, 255, 0.08);
+
+  --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.55);
+}
+
+/* ── классическая тёмная тема Telegram ────────────────────────── */
+[data-theme='classic'] {
+  --wallpaper: #0e1621;
+  --wallpaper-ink: #16263a;
+  --wallpaper-ink2: #1d3047;
+
+  --bubble-in: rgba(24, 37, 51, 0.95);
+  --bubble-in-solid: #182533;
+  --bubble-in-hi: #253851;
+  --bubble-out: #2b5278;
+  --bubble-out-hi: #3a6b9c;
+  --bubble-out-text: #ffffff;
+
+  --btn-inline: #2aabee;
+  --btn-inline-press: #1c8db8;
+
+  --float: rgba(23, 33, 43, 0.82);
+  --float-solid: #17212b;
+  --float-border: rgba(255, 255, 255, 0.06);
+
+  --composer: #17212b;
+  --composer-text: #ffffff;
+  --composer-hint: #7f8b99;
+
+  --accent: #2aabee;
+  --accent-soft: rgba(42, 171, 238, 0.18);
+  --link: #62a8ea;
+
+  --text: #ffffff;
+  --text-2: #7f8b99;
+  --text-3: #5a6670;
+  --meta-in: #7f8b99;
+  --meta-out: rgba(255, 255, 255, 0.72);
+  --check: #cfe8ff;
+
+  --badge-admin: #4dcd5e;
+  --online: #4dcd5e;
+  --danger: #e53935;
+  --warn: #e0b24a;
+
+  --list-bg: #17212b;
+  --list-row: transparent;
+  --list-sep: rgba(255, 255, 255, 0.07);
+  --panel: #17212b;
+  --panel-2: #1e2c3a;
+  --panel-sep: rgba(255, 255, 255, 0.08);
+
+  --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Палитра цветов имён отправителей — как 7 цветов Telegram */
+:root {
+  --peer-0: #e8806f; /* лососевый */
+  --peer-1: #62a8ea; /* синий */
+  --peer-2: #d67721; /* оранжевый (снят со скриншота) */
+  --peer-3: #7bc862; /* зелёный */
+  --peer-4: #b86fdb; /* фиолетовый */
+  --peer-5: #e8718a; /* розовый */
+  --peer-6: #51bfd0; /* бирюзовый */
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: var(--font-ui);
+  color: var(--text);
+  font-size: 16px;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  position: relative;
+  background: var(--wallpaper);
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Обои: дудл-паттерн, перерисован по мотивам скриншота ───────
+   Один SVG, повторяемый tile'ом; «чернила» — токен темы. */
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  background-color: var(--wallpaper);
+  background-image: var(--doodle-url);
+  background-size: 310px 310px;
+  opacity: 1;
+  pointer-events: none;
+  z-index: 0;
+}
+.wallpaper::after {
+  /* лёгкая виньетка, чтобы пузыри читались */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(130% 90% at 50% 10%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* ── утилиты ──────────────────────────────────────────────────── */
+.floating {
+  background: var(--float);
+  backdrop-filter: saturate(160%) blur(22px);
+  -webkit-backdrop-filter: saturate(160%) blur(22px);
+  border: 1px solid var(--float-border);
+  box-shadow: var(--shadow-float);
+}
+.pill {
+  border-radius: 999px;
+}
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hidden {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+[data-photosensitive='1'] .glitch-strong,
+[data-photosensitive='1'] .scare-flash {
+  animation: none !important;
+  filter: none !important;
+}

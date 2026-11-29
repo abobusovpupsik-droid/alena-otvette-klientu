@@ -15,6 +15,7 @@ import { el, clear, esc } from '../ui/dom';
 import { sfx } from '../engine/audio';
 import { Rng } from '../engine/rng';
 import { store } from '../engine/state';
+import { habits } from '../sim/habits';
 
 export interface MiniCtx {
   rng: Rng;
@@ -77,7 +78,8 @@ export interface MiniResult {
 export function playMini(host: HTMLElement, game: MiniGame): Promise<MiniResult> {
   return new Promise((resolve) => {
     const diff = store.s.difficulty;
-    const seconds = game.seconds * (diff === 'cozy' ? 1.45 : diff === 'hardcore' ? 0.82 : 1);
+    const seconds =
+      game.seconds * (diff === 'cozy' ? 1.45 : diff === 'hardcore' ? 0.82 : 1) + habits.miniBonus();
     const rng = store.s.rng.fork(Math.floor(Math.random() * 1e6));
 
     clear(host);

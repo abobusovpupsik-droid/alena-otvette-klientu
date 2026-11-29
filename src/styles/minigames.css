@@ -322,3 +322,74 @@
 
 /* ── серия в строке показателей */
 .stat.streak .sv { color: var(--amber); }
+
+
+/* второй банк */
+.mg-dict {
+  font-family: var(--f-mono);
+  font-size: 52px;
+  font-weight: 700;
+  color: var(--cyan);
+  line-height: 1;
+  text-shadow: 0 0 20px rgba(25, 227, 255, 0.5);
+}
+.mg-queue { display: flex; flex-direction: column; gap: 3px; width: 100%; max-width: 300px; }
+.mg-qrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  background: #130b1e;
+  border-left: 2px solid var(--line-2);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 90ms, border-color 120ms;
+}
+.mg-qrow i { flex: 1 1 auto; height: 3px; background: rgba(255, 255, 255, 0.1); }
+.mg-qrow.hot { border-left-color: var(--blood); background: rgba(255, 59, 48, 0.14); animation: statWarn 0.5s infinite; }
+.mg-qrow.hot i { background: var(--blood); }
+.mg-qrow.done { border-left-color: var(--mint); background: rgba(61, 220, 151, 0.18); }
+.mg-balance {
+  position: relative;
+  width: 100%;
+  max-width: 300px;
+  height: 22px;
+  background: #0d0714;
+  border: 1px solid var(--line-2);
+}
+.mg-balance .zone { position: absolute; left: 30%; width: 40%; top: 0; bottom: 0; background: rgba(61, 220, 151, 0.16); }
+.mg-balance .mark { position: absolute; top: -3px; bottom: -3px; width: 4px; background: var(--mint); box-shadow: 0 0 10px currentColor; }
+.mg-flash {
+  position: absolute;
+  padding: 4px 10px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 700;
+  border: 2px solid;
+  animation: miniIn 100ms var(--ease-snap);
+}
+.mg-flash.g { background: #0d2a18; border-color: var(--mint); color: var(--mint); }
+.mg-flash.r { background: #2a0d10; border-color: var(--blood); color: var(--blood); }
+.mg-lid {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  height: 92px;
+  background: linear-gradient(180deg, #1a1026, #0b0612);
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+}
+.mg-lid::before,
+.mg-lid::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(var(--c, 0) * 50%);
+  background: #05030a;
+  transition: height 40ms linear;
+}
+.mg-lid::before { top: 0; }
+.mg-lid::after { bottom: 0; }

@@ -14,7 +14,11 @@ import { CodexView } from '../ui/codexview';
 import { WindowManager, pickWindow } from '../ui/windows';
 import { playMini, pickGame, applyMiniResult, resetStreak, gameById } from '../minigames/core';
 import '../minigames/games';
+import '../minigames/games2';
 import { notebook, type NoteCat } from '../sim/notebook';
+import { habits } from '../sim/habits';
+import { nightEvents } from '../sim/events';
+import { RADIO } from '../data/radio';
 import { el, sleep } from '../ui/dom';
 import { bus, EV } from './bus';
 import { store } from './state';
@@ -33,12 +37,13 @@ import { resolveEnding, buildEpilogue } from '../narrative/endings';
 import { generateTicket, ticketsForNight, type GenOption, type GenTicket } from '../sim/generator';
 import { applyShiftPay, maybeChargeRent } from '../sim/economy';
 import { recordOutcome } from '../sim/client';
+import { cardfile } from '../sim/cardfile';
 import { BossFight } from '../bosses/boss';
 import { BOSSES } from '../bosses/defs';
 import { HORROR_SCENES } from '../horror/triggers';
 import { COMFORT_SCENES } from '../comfort/scenes';
 import { syncWeirdClass } from '../horror/glitch';
-import { showNightReport, showEnding, openDossier, openGallery, openNotebook } from '../ui/panels';
+import { showNightReport, showEnding, openDossier, openGallery, openNotebook, showHabitPick } from '../ui/panels';
 import { show as toast } from '../ui/toast';
 import type { Choice, ClientOutcome, Dialogue, IncomingSpec, Node } from '../narrative/types';
 import type { SceneApi } from './scene';
@@ -94,6 +99,13 @@ export class Director {
     bus.on('ui:dossier', () => openDossier());
     bus.on('notebook:changed', () => this.term.setNotes(notebook.count()));
     bus.on('ui:notebook', () => openNotebook());
+    bus.on('ui:radio', () => void this.radio());
+    // Привычки влияют на прирост шкал через точку подключения в store.
+    store.scaleMods = {
+      stress: () => habits.stressMul(),
+      kpi: () => habits.kpiMul(),
+      trust: () => habits.trustMul(),
+    };
     bus.on(EV.toast, () => void 0);
   }
 
@@ -107,12 +119,16 @@ export class Director {
     this.nightOver = false;
     resetStreak();
     notebook.load();
+    cardfile.load();
     this.term.setNotes(notebook.count());
     this.slots = [];
     this.active = null;
     syncWeirdClass();
     startRoomTone();
     startTrack();
+    habits.nightlyTick();
+    const evs = nightEvents.roll(store.s.rng, n);
+    bus.emit('events:changed', nightEvents.tickerLine());
     bus.emit(EV.shiftStarted, n);
 
     // ── собираем очередь: сюжетные обращения + процедурные
@@ -161,6 +177,18 @@ export class Director {
           ? 'Берите обращения в любом порядке. Чем дольше человек ждёт, тем меньше у вас шансов.'
           : 'Очередь открыта.',
     });
+    for (const e of evs) {
+      this.term.add({
+        id: lid(),
+        who: 'sys',
+        name: '',
+        kind: 'beat',
+        time: 0,
+        text: e.title.toUpperCase(),
+      });
+      for (const line of e.announce)
+        this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone: 'weird', time: 0, text: line });
+    }
     this.term.message('Выберите обращение в очереди слева.');
     this.renderQueue();
     this.startClock();
@@ -239,7 +267,7 @@ export class Director {
       for (const s of this.slots) {
         if (s.done || s.patienceTotal <= 0) continue;
         if (this.active?.id === s.id && this.busy) continue; // активный ждёт твоего ответа отдельно
-        s.patienceLeft -= dt;
+        s.patienceLeft -= dt * habits.patienceDrain();
         if (s.patienceLeft <= 0) {
           s.patienceLeft = 0;
           this.abandon(s);
@@ -258,7 +286,8 @@ export class Director {
     s.done = true;
     const clientId = s.entry.kind === 'story' ? s.entry.d.client : s.id;
     recordOutcome(clientId, 'abandoned');
-    store.apply({ scales: { kpi: -4, trust: -4, stress: 3 } });
+    if (habits.has('closer')) store.apply({ scales: { stress: 6 } });
+    else store.apply({ scales: { kpi: -4, trust: -4, stress: 3 } });
     sfx.churn();
     toast({ text: `${s.name} не дождался ответа`, icon: '✕', kind: 'bad' });
     if (this.active?.id === s.id) {
@@ -275,7 +304,10 @@ export class Director {
     if (this.winTimer !== null) clearTimeout(this.winTimer);
     const weird = store.get('weird');
     const stress = store.get('stress');
-    const base = delay ?? store.s.rng.int(18000, 46000) * (store.s.difficulty === 'cozy' ? 1.6 : 1);
+    const base =
+      (delay ?? store.s.rng.int(18000, 46000) * (store.s.difficulty === 'cozy' ? 1.6 : 1)) *
+      habits.popupInterval() *
+      nightEvents.popups();
     const mod = 1 - Math.min(0.45, (weird + stress) / 400);
     this.winTimer = window.setTimeout(() => {
       if (!this.nightOver) this.popup();
@@ -290,7 +322,7 @@ export class Director {
       void this.taskWindow();
       return;
     }
-    const spec = pickWindow(store.s.rng, store.get('weird'));
+    const spec = pickWindow(store.s.rng, store.get('weird'), store.s.shift);
     this.wm.spawn(spec);
     store.add('stress', 0.6);
     this.syncWindowStat();
@@ -323,6 +355,43 @@ export class Director {
       });
     });
     this.syncWindowStat();
+  }
+
+  /** Ночной эфир: кусок передачи, немного воздуха и слухи, которые сбываются. */
+  private async radio(): Promise<void> {
+    if (this.busy) {
+      toast({ text: 'Не сейчас — абонент ждёт', icon: '⏸' });
+      return;
+    }
+    const pool = RADIO.filter(
+      (r) =>
+        (r.fromNight ?? 1) <= store.s.shift &&
+        (!r.needs || store.has(r.needs)) &&
+        !store.has(`radio.heard.${r.id}`),
+    );
+    if (!pool.length) {
+      toast({ text: 'В эфире помехи. Гоша, видимо, вышел', icon: '📻' });
+      return;
+    }
+    const bit = store.s.rng.pick(pool);
+    store.flag(`radio.heard.${bit.id}`);
+    sfx.modem();
+    this.term.add({ id: lid(), who: 'sys', name: '', kind: 'beat', time: store.s.clockMin, text: '📻 «НОЧНАЯ СТАВКА» · ГОША' });
+    for (const line of bit.text) {
+      await sleep(store.settings.fastText ? 350 : 1500);
+      this.term.add({
+        id: lid(),
+        who: 'radio',
+        name: 'радио',
+        kind: 'text',
+        time: store.s.clockMin,
+        text: line,
+        note: bit.note && line === bit.text[bit.text.length - 1] ? bit.note : undefined,
+      });
+    }
+    if (bit.relief) store.add('stress', -bit.relief);
+    if (bit.weird) store.add('weird', bit.weird);
+    if (bit.sets) store.flag(bit.sets);
   }
 
   /** Сколько окон висит — это видно в строке показателей и это мешает. */
@@ -449,7 +518,7 @@ export class Director {
       }
       if (picked.correct) {
         await this.incoming(t.name, t.thanks);
-        const bonusByProbe = stage === 2 ? 1 : 0.7; // решил без уточнения — быстрее, но рискованнее
+        const bonusByProbe = stage === 2 || habits.has('speedrun') ? 1 : 0.7;
         store.apply({
           scales: {
             kpi: 7 * bonusByProbe + 2,
@@ -713,6 +782,13 @@ export class Director {
     this.busy = false;
     const clientId = s.entry.kind === 'story' ? s.entry.d.client : s.id;
     recordOutcome(clientId, outcome);
+    cardfile.note(
+      s.entry.kind === 'story' ? clientId : `gen:${s.name}`,
+      s.name,
+      s.topic,
+      outcome,
+      s.entry.kind === 'story',
+    );
     const tone = outcome === 'complaint' || outcome === 'abandoned' ? 'bad' : outcome === 'thanks' ? 'good' : undefined;
     this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone, time: store.s.clockMin, text: label });
     if (outcome === 'complaint') {
@@ -831,8 +907,13 @@ export class Director {
 
     const last = store.s.shift >= TOTAL_NIGHTS;
     showNightReport(pay, rent, last, () => {
-      if (last) void this.finish();
-      else void this.startNight(store.s.shift + 1);
+      if (last) {
+        void this.finish();
+        return;
+      }
+      // Между ночами Алёна что-то в себе меняет — это единственный способ
+      // игрока влиять на правила напрямую.
+      showHabitPick(store.s.shift + 1, () => void this.startNight(store.s.shift + 1));
     });
   }
 
@@ -868,6 +949,8 @@ export class Director {
         const ng = store.s.ngPlus + 1;
         store.reset(undefined, store.s.difficulty, { runs, ngPlus: ng });
         codex.reset();
+        habits.reset();
+        nightEvents.clear();
         document.body.className = '';
         duck(0.55, 0.6);
         void this.startNight(1);
@@ -930,6 +1013,7 @@ export class Director {
     ending?: boolean;
     popup?: string;
     mini?: string;
+    habit?: string;
   }): Promise<void> {
     if (opts.night) {
       store.s.shift = opts.night;
@@ -938,6 +1022,10 @@ export class Director {
     for (const f of opts.flags ?? []) store.flag(f);
     for (const [k, v] of Object.entries(opts.scales ?? {})) store.set(k as never, v);
     syncWeirdClass();
+    if (opts.habit) {
+      habits.take(opts.habit);
+      return;
+    }
     if (opts.mini) {
       const g = gameById(opts.mini);
       if (g) {
@@ -948,7 +1036,7 @@ export class Director {
       return;
     }
     if (opts.popup) {
-      const spec = pickWindow(store.s.rng, store.get('weird'));
+      const spec = pickWindow(store.s.rng, store.get('weird'), store.s.shift);
       this.wm.spawn(spec);
       this.syncWindowStat();
       return;

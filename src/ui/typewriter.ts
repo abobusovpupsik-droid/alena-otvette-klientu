@@ -9,6 +9,7 @@
  */
 import { keyClick, keyEnter, keySpace, backspaceKey } from '../engine/audio';
 import { store } from '../engine/state';
+import { habits } from '../sim/habits';
 import { el } from './dom';
 
 const NEAR: Record<string, string> = {
@@ -30,7 +31,7 @@ export interface TypeOpts {
 
 export async function typeOut(o: TypeOpts): Promise<void> {
   const stress = store.get('stress') / 100;
-  const base = o.cps ?? (store.settings.fastText ? 7 : 26 - stress * 6);
+  const base = (o.cps ?? (store.settings.fastText ? 7 : 26 - stress * 6)) * habits.typeSpeed();
   const typoChance = store.settings.fastText ? 0 : 0.016 + stress * 0.05;
 
   o.host.innerHTML = '';

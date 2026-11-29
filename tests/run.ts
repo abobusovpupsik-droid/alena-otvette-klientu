@@ -28,7 +28,13 @@ import { store } from '../src/engine/state';
 import { WIN_BANK, WIN_WEIRD } from '../src/ui/windows';
 import { allGames } from '../src/minigames/core';
 import '../src/minigames/games';
+import '../src/minigames/games2';
 import { notebook } from '../src/sim/notebook';
+import { HABITS, habits } from '../src/sim/habits';
+import { EVENTS, nightEvents } from '../src/sim/events';
+import { RADIO } from '../src/data/radio';
+import { REGULARS } from '../src/narrative/script/regulars';
+import { cardfile } from '../src/sim/cardfile';
 import type { Choice, EndingAxes } from '../src/narrative/types';
 
 let pass = 0;
@@ -301,7 +307,7 @@ const gids = new Set<string>();
 for (const g of games) {
   check(`${g.id}: уникален`, !gids.has(g.id));
   gids.add(g.id);
-  check(`${g.id}: глагол на заставке одно слово с «!»`, /^[А-ЯЁ]+!$/.test(g.verb), g.verb);
+  check(`${g.id}: глагол на заставке — одно-два слова с «!»`, /^[А-ЯЁ]+( [А-ЯЁ]+)?!$/.test(g.verb), g.verb);
   check(`${g.id}: пояснение короткое`, g.brief.length > 5 && g.brief.length <= 60, `${g.brief.length}`);
   check(`${g.id}: длительность 5–16 с`, g.seconds >= 5 && g.seconds <= 16, String(g.seconds));
   check(`${g.id}: есть награда или штраф`, !!g.win || !!g.lose);
@@ -337,6 +343,98 @@ for (let i = 0; i < 9; i++)
 check('наполненный блокнот меняет вердикт', notebook.verdict().title !== 'ничего');
 check('вердикт учитывает доминирующую тему', notebook.dominant() === 'absurd');
 notebook.wipe();
+
+// ═══════════════════ 7d. привычки, происшествия, радио, постоянные
+
+group('7d. Привычки');
+console.log(`  привычек: ${HABITS.length}`);
+check('привычек ≥ 20', HABITS.length >= 20, String(HABITS.length));
+const hid = new Set<string>();
+for (const h of HABITS) {
+  check(`${h.id}: уникальна`, !hid.has(h.id));
+  hid.add(h.id);
+  check(`${h.id}: есть название, описание и эффект`, h.name.length > 2 && h.flavour.length > 20 && h.effect.length > 20);
+  check(`${h.id}: валидный тип`, ['good', 'trade', 'odd'].includes(h.kind));
+  if (h.fromNight) check(`${h.id}: порог ночи в пределах игры`, h.fromNight >= 1 && h.fromNight <= 7);
+  for (const x of h.excludes ?? []) check(`${h.id}: исключение «${x}» существует`, HABITS.some((y) => y.id === x));
+}
+const kinds = { good: 0, trade: 0, odd: 0 };
+for (const h of HABITS) kinds[h.kind]++;
+console.log(`  ровных ${kinds.good} · с обменом ${kinds.trade} · странных ${kinds.odd}`);
+check('есть привычки всех трёх типов', kinds.good > 0 && kinds.trade > 0 && kinds.odd > 0);
+// на каждой ночи есть что предложить
+habits.reset();
+for (let n = 2; n <= 7; n++) {
+  const o = habits.offer(n);
+  check(`ночь ${n}: предложено 3 привычки`, o.length === 3, String(o.length));
+  check(`ночь ${n}: варианты различны`, new Set(o.map((x) => x.id)).size === o.length);
+  habits.take(o[0].id);
+}
+habits.reset();
+
+group('7e. Ночные происшествия');
+console.log(`  происшествий: ${EVENTS.length}`);
+check('происшествий ≥ 10', EVENTS.length >= 10, String(EVENTS.length));
+const eid = new Set<string>();
+for (const e of EVENTS) {
+  check(`${e.id}: уникально`, !eid.has(e.id));
+  eid.add(e.id);
+  check(`${e.id}: есть объявление (≥ 2 строки)`, e.announce.length >= 2);
+  check(`${e.id}: есть строка для бегущей строки`, e.ticker.length > 8);
+  for (const k of ['tickets', 'patience', 'aggression', 'pay', 'fines', 'popups'] as const) {
+    const v = e[k];
+    if (v !== undefined) check(`${e.id}: множитель ${k} в разумных пределах`, v > 0.3 && v < 2.5, String(v));
+  }
+}
+nightEvents.clear();
+check('первая ночь без происшествий', nightEvents.roll(new Rng(1), 1).length === 0);
+for (let n = 2; n <= 7; n++) {
+  const r = nightEvents.roll(new Rng(n * 31), n);
+  check(`ночь ${n}: выпало происшествие`, r.length >= 1);
+}
+nightEvents.clear();
+check('после сброса множители нейтральны', nightEvents.tickets() === 1 && nightEvents.pay() === 1);
+
+group('7f. Радио');
+console.log(`  фрагментов эфира: ${RADIO.length}`);
+check('фрагментов ≥ 15', RADIO.length >= 15, String(RADIO.length));
+const rid = new Set<string>();
+for (const r of RADIO) {
+  check(`${r.id}: уникален`, !rid.has(r.id));
+  rid.add(r.id);
+  check(`${r.id}: есть текст (≥ 2 строки)`, r.text.length >= 2);
+  if (r.fromNight) check(`${r.id}: порог ночи корректен`, r.fromNight >= 1 && r.fromNight <= 7);
+}
+const day1 = RADIO.filter((r) => (r.fromNight ?? 1) <= 1 && !r.needs);
+check('в первую ночь есть что послушать (≥ 5)', day1.length >= 5, String(day1.length));
+
+group('7g. Картотека');
+cardfile.wipe();
+cardfile.note('valery', 'Валерий Петрович', 'Интернет «ползает»', 'resolved', true);
+cardfile.note('valery', 'Валерий Петрович', 'Опять я', 'thanks', true);
+cardfile.note('gen:Жанна В.', 'Жанна В.', 'Скорость упала', 'complaint', false);
+check('карточка заводится и обновляется', cardfile.count() === 2, String(cardfile.count()));
+check('повторный визит увеличивает счётчик', cardfile.regulars()[0].visits === 2);
+check('постоянные и остальные разделены', cardfile.regulars().length === 1 && cardfile.others().length === 1);
+check('статистика исходов считается', cardfile.stats().thanks === 1 && cardfile.stats().complaint === 1);
+cardfile.wipe();
+check('картотека очищается', cardfile.count() === 0);
+
+group('7h. Постоянные клиенты');
+const byClient: Record<string, number> = {};
+for (const d of REGULARS) byClient[d.client] = (byClient[d.client] ?? 0) + 1;
+console.log(`  возвратов постоянных: ${REGULARS.length} у ${Object.keys(byClient).length} человек`);
+check('постоянных ≥ 6 человек', Object.keys(byClient).length >= 6, String(Object.keys(byClient).length));
+check('возвратов ≥ 12', REGULARS.length >= 12, String(REGULARS.length));
+for (const d of REGULARS) {
+  check(`${d.id}: клиент существует`, !!CLIENTS[d.client], d.client);
+  check(`${d.id}: помечен как возврат`, !!d.returnOf || d.shift <= 3, d.id);
+}
+// арки идут по возрастанию ночей
+for (const c of Object.keys(byClient)) {
+  const nights = REGULARS.filter((d) => d.client === c).map((d) => d.shift);
+  check(`${c}: визиты в разные ночи`, new Set(nights).size === nights.length, nights.join(','));
+}
 
 // ═══════════════════ 8. клиенты
 
@@ -429,6 +527,11 @@ for (const b of Object.values(BOSSES)) {
   for (const a of b.acts) for (const f of a.effects?.flags ?? []) reachableFlags.add(f);
 }
 // флаги, которые ставятся напрямую из сцен и систем
+for (const h of HABITS) reachableFlags.add(`habit.${h.id}`);
+for (const r of RADIO) {
+  reachableFlags.add(`radio.heard.${r.id}`);
+  if (r.sets) reachableFlags.add(r.sets);
+}
 for (const f of [
   'kirill.asked', 'kirill.contact', 'horror.doorbell', 'major.looked_at_door',
   'bot.asked_alive', 'bot.trained', 'econ.rent_paid', 'codex.silence', 'codex.unanswered',

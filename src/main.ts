@@ -13,9 +13,11 @@ import { Director, NIGHT_TITLES, TOTAL_NIGHTS } from './engine/director';
 import { codex } from './narrative/codex';
 import { syncWeirdClass } from './horror/glitch';
 import { randomSeed, dailySeed, seedFromString } from './engine/rng';
-import { openGallery, openDossier, openSettings, openLedger, openNotebook } from './ui/panels';
+import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, showHabitPick } from './ui/panels';
 import { TOTAL_ENDINGS } from './narrative/endings';
 import { notebook } from './sim/notebook';
+import { habits } from './sim/habits';
+import { bus } from './engine/bus';
 import type { Difficulty } from './narrative/types';
 
 // ════════════════════════════ комната
@@ -74,10 +76,18 @@ function deskItem(icon: string, cap: string, onClick: () => void, cls = ''): HTM
   return n;
 }
 const mug = deskItem('☕', 'кружка', () => {
+  const relief = habits.mugRelief();
+  if (relief <= 0) {
+    sfx.tap();
+    bus.emit('ui:toast', { text: 'Ты больше не пьёшь кофе. Так честнее по отношению к сердцу', icon: '☕' });
+    return;
+  }
   sfx.sip();
-  store.add('stress', -1.5);
+  store.add('stress', -relief);
 });
+const radio = deskItem('📻', 'радио', () => bus.emit('ui:radio'));
 const dossier = deskItem('🗂', 'досье', () => openDossier());
+const cards = deskItem('🗃', 'картотека', () => openCardFile());
 const note = deskItem('📓', 'блокнот', () => openNotebook());
 const ledger = deskItem('📋', 'разбор', () => openLedger());
 const gear = deskItem('⚙', 'настройки', () => openSettings());
@@ -87,7 +97,17 @@ ticker.innerHTML =
   `перерыв 15 минут фиксируется в системе · рабочее место 7 выведено из эксплуатации 15.11 · ` +
   `на территории промзоны замечены волки · спасибо за вашу работу · <b>ЛАСТОЧКА ТЕЛЕКОМ</b> · ` +
   `оцените, пожалуйста, качество обслуживания · </span>`;
-plate.append(mug, note, dossier, ledger, ticker, gear);
+plate.append(mug, radio, note, cards, dossier, ledger, ticker, gear);
+
+// бегущая строка подхватывает происшествия текущей ночи
+const BASE_TICKER =
+  '<b>ЛАСТОЧКА ТЕЛЕКОМ</b> · план по решению с первого контакта на декабрь — 86 % · ' +
+  'перерыв 15 минут фиксируется в системе · рабочее место 7 выведено из эксплуатации 15.11 · ' +
+  'на территории промзоны замечены волки · спасибо за вашу работу · ' +
+  'оцените, пожалуйста, качество обслуживания · ';
+bus.on<string>('events:changed', (line) => {
+  ticker.innerHTML = `<span>${line ? `<b>${line}</b> · ` : ''}${BASE_TICKER}</span>`;
+});
 
 // предупреждение на узких экранах
 const narrow = el('div', 'narrow-warning');
@@ -185,6 +205,7 @@ async function boot(): Promise<void> {
       await clearSave();
       store.reset(seed, diff, { runs, ngPlus: runs.length });
       codex.reset();
+      habits.reset();
       syncWeirdClass();
       screen.remove();
       void director.startNight(1);
@@ -244,7 +265,7 @@ window.addEventListener('keydown', unlock);
 
 // отладочный мост (используется визуальным QA)
 (window as unknown as Record<string, unknown>).__alena = {
-  store, director, codex, notebook, openNotebook, NIGHT_TITLES, TOTAL_NIGHTS,
+  store, director, codex, notebook, habits, bus, openNotebook, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
 };
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

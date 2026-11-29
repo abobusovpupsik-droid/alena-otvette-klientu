@@ -11,6 +11,7 @@
  */
 import { store } from '../engine/state';
 import { bus, EV } from '../engine/bus';
+import { habits } from './habits';
 
 export type NoteCat = 'people' | 'absurd' | 'fear' | 'system' | 'warm';
 
@@ -69,7 +70,7 @@ class Notebook {
     if (this.has(n.id)) return false;
     this.notes.push({ ...n, night: store.s.shift });
     this.save();
-    store.add('stress', -1.5);
+    store.add('stress', -habits.noteRelief());
     store.flag(`note.${n.cat}`);
     bus.emit(EV.toast, { text: `Записано в блокнот · ${CAT_LABEL[n.cat]}`, icon: '✎', kind: 'good' });
     bus.emit('notebook:changed');

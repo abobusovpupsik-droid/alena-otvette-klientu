@@ -4,6 +4,8 @@
  * без работы, чтобы доделать игру к приёму заявок на фестиваль 1 марта.
  */
 import { store } from '../engine/state';
+import { habits } from './habits';
+import { nightEvents } from './events';
 
 export const RATE_PER_HOUR = 230;
 export const SHIFT_HOURS = 8;
@@ -49,9 +51,9 @@ export function computeShiftPay(): ShiftPay {
     { label: kpi >= 86 ? 'Премия за KPI (план выполнен)' : kpi >= 75 ? 'Частичная премия за KPI' : 'Премия за KPI (план не выполнен)', value: kpiBonus },
   ].filter((l) => l.value !== 0 || l.label.startsWith('Ставка') || l.label.startsWith('Премия'));
 
-  const total = base + bonus - fines + kpiBonus;
-  st.earned = base + bonus + kpiBonus;
-  st.fined = fines;
+  const total = Math.round((base + bonus + kpiBonus) * habits.payMul() * nightEvents.pay() - fines * nightEvents.fines());
+  st.earned = Math.round((base + bonus + kpiBonus) * habits.payMul() * nightEvents.pay());
+  st.fined = Math.round(fines * nightEvents.fines());
   return { base, bonus, fines, kpiBonus, total, lines };
 }
 

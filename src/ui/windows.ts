@@ -26,6 +26,8 @@ export interface WinSpec {
   /** сколько живёт само, мс */
   ttl?: number;
   w?: number;
+  /** не раньше этой ночи */
+  fromNight?: number;
 }
 
 export type WinAction =
@@ -232,6 +234,153 @@ export class WindowManager {
 // Содержание — срез интернета 2026-го, пропущенный через корпоративный ад.
 
 export const WIN_BANK: WinSpec[] = [
+  {
+    id: 'festival',
+    kind: 'ad',
+    title: 'indiefest.ru · приём заявок',
+    icon: '🎮',
+    html:
+      '<b>До закрытия приёма заявок — 92 дня</b><br>Фестиваль независимых игр. Любой жанр, любой движок, демо от 15 минут.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">В прошлом году подали 1 402 заявки. Взяли 60.</span>',
+    buttons: [
+      { label: 'Подробнее', act: { t: 'scales', d: { stress: -3 }, toast: 'Вы прочитали требования дважды. Во второй раз внимательнее' } },
+      { label: 'Потом', act: { t: 'close' } },
+    ],
+  },
+  {
+    id: 'engine',
+    kind: 'sys',
+    title: 'Обновление движка',
+    icon: '⚙',
+    html:
+      'Доступна новая версия. Размер 14,2 ГБ. Изменения несовместимы с вашим проектом.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Откат к предыдущей версии после установки невозможен.</span>',
+    buttons: [
+      { label: 'Не сейчас', primary: true, act: { t: 'close' } },
+      { label: 'Установить', act: { t: 'scales', d: { stress: 6 }, toast: 'Качается. 14,2 ГБ на ноутбук, который греется' } },
+    ],
+  },
+  {
+    id: 'rent',
+    kind: 'alert',
+    title: 'Сообщение от хозяйки',
+    icon: '🏠',
+    html: '<b>«Алёночка, с января 19 500. Всё дорожает, ты же понимаешь»</b><br>Комната в Люблино, оплата до 30-го.',
+    buttons: [{ label: 'Понимаю', primary: true, act: { t: 'scales', d: { stress: 7 } } }],
+    fromNight: 3,
+  },
+  {
+    id: 'uni',
+    kind: 'sys',
+    title: 'Учебный портал',
+    icon: '🎓',
+    html:
+      '<b>Задолженность: 2 работы</b><br>Дисциплина «Информационные системы», срок сдачи истёк 4 дня назад.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Преподаватель оставил комментарий: «жду».</span>',
+    buttons: [
+      { label: 'Сдам в выходные', primary: true, act: { t: 'scales', d: { stress: 5 } } },
+      { label: 'Открыть', act: { t: 'scales', d: { stress: 9, kpi: -2 }, toast: 'Вы открыли методичку между двумя обращениями. Это был плохой план' } },
+    ],
+  },
+  {
+    id: 'mom',
+    kind: 'helper',
+    title: 'Мама',
+    icon: '💬',
+    html: '<b>«ты поела? как учёба? когда домой приедешь»</b><br>три сообщения, 23:41',
+    buttons: [
+      { label: 'Ответить', primary: true, act: { t: 'scales', d: { stress: -6 }, toast: '«поела. всё норм. на каникулах». Два из трёх — правда' } },
+      { label: 'Потом', act: { t: 'scales', d: { stress: 3 } } },
+    ],
+  },
+  {
+    id: 'cloud',
+    kind: 'alert',
+    title: 'Облако переполнено',
+    icon: '☁',
+    html: '<b>Места нет. Автосохранение проекта отключено.</b><br>Последняя резервная копия: 11 дней назад.',
+    buttons: [
+      { label: 'Купить место', act: { t: 'scales', d: { money: -299, stress: -5 }, toast: '−299 ₽. Копии снова идут' } },
+      { label: 'Разберусь', primary: true, act: { t: 'scales', d: { stress: 6 } } },
+    ],
+    fromNight: 2,
+  },
+  {
+    id: 'jam',
+    kind: 'banner',
+    title: 'game-jam · 48 часов',
+    html: '<div class="bigtext">ДЖЕМ<br>НА ВЫХОДНЫХ</div><div class="smalltext">48 часов · тема объявят в пятницу · бесплатно</div>',
+    buttons: [
+      { label: 'УЧАСТВУЮ', primary: true, act: { t: 'scales', d: { stress: 4 }, toast: 'Вы записались. У вас в выходные две смены' } },
+      { label: 'Не в этот раз', act: { t: 'close' } },
+    ],
+    w: 288,
+  },
+  {
+    id: 'scam2',
+    kind: 'alert',
+    title: 'ВАША КАРТА ЗАБЛОКИРОВАНА',
+    icon: '🛡',
+    html:
+      '<b>Операция на 41 000 ₽ приостановлена.</b><br>Для отмены подтвердите код из СМС на странице банка.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Отправитель: bank-security-ru.online</span>',
+    buttons: [
+      { label: 'Отменить операцию', act: { t: 'scales', d: { money: -4000, suspicion: 10 }, toast: 'Это был фишинг. −4 000 ₽' } },
+      { label: 'Закрыть', primary: true, act: { t: 'scales', d: { kpi: 2 }, toast: 'Правильно. Домен зарегистрирован 4 дня назад' } },
+    ],
+  },
+  {
+    id: 'metro',
+    kind: 'sys',
+    title: 'Транспорт',
+    icon: '🚇',
+    html: 'Метро закрывается в 01:00, открывается в 05:30.<br>Ночной автобус Н1 — раз в 30 минут, остановка в 400 метрах через промзону.',
+    buttons: [{ label: 'Понятно', primary: true, act: { t: 'close' } }],
+  },
+  {
+    id: 'oldproject',
+    kind: 'ad',
+    title: 'Напоминание',
+    icon: '🗃',
+    html: '<b>Проект «новый проект (2)» не открывался 19 дней.</b><br>Хотите продолжить с места остановки?',
+    buttons: [
+      { label: 'Продолжить', primary: true, act: { t: 'scales', d: { stress: -4, weird: 2 }, toast: 'Вы открыли папку на две секунды и закрыли' } },
+      { label: 'Нет', act: { t: 'scales', d: { stress: 4 } } },
+    ],
+    fromNight: 3,
+  },
+  {
+    id: 'sale',
+    kind: 'banner',
+    title: 'распродажа · −90 %',
+    html: '<div class="bigtext">−90 %</div><div class="smalltext">на всё, во что вы не будете играть</div><div class="marquee"><span>в вашей библиотеке 214 игр · пройдено 11 · куплено на распродажах 189 · вы знаете, что делаете · </span></div>',
+    buttons: [{ label: 'В БИБЛИОТЕКУ', primary: true, act: { t: 'scales', d: { stress: -3, money: -890 }, toast: '−890 ₽. Теперь их 217' } }, { label: 'Нет', act: { t: 'close' } }],
+    w: 294,
+  },
+  {
+    id: 'tutorial',
+    kind: 'helper',
+    title: 'Помощник',
+    icon: '📎',
+    html: '<b>Кажется, вы собираете материал для своей игры прямо на рабочем месте.</b><br>Хотите, я сообщу об этом в отдел качества?',
+    buttons: [
+      { label: 'Нет', primary: true, act: { t: 'scales', d: { suspicion: 3 } } },
+      { label: 'Нет!!', act: { t: 'scales', d: { suspicion: 3, stress: 3 } } },
+    ],
+    fromNight: 4,
+  },
+  {
+    id: 'nii',
+    kind: 'sys',
+    title: 'Архив НИИ-14',
+    icon: '🗄',
+    html:
+      'Документ 14-ОД-1961, страница 2 из 48. Доступ: только чтение.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">«Операторский зал рассчитан на двенадцать рабочих мест».</span>',
+    buttons: [{ label: 'Закрыть', primary: true, act: { t: 'scales', d: { weird: 8 }, toast: 'Двенадцать' } }],
+    fromNight: 5,
+  },
+
   {
     id: 'vpn',
     kind: 'ad',
@@ -519,7 +668,8 @@ export const WIN_WEIRD: WinSpec[] = [
   },
 ];
 
-export function pickWindow(rng: Rng, weird: number): WinSpec {
+export function pickWindow(rng: Rng, weird: number, night = 1): WinSpec {
   if (weird > 45 && rng.chance(0.3)) return rng.pick(WIN_WEIRD);
-  return rng.pick(WIN_BANK);
+  const pool = WIN_BANK.filter((w) => (w.fromNight ?? 1) <= night);
+  return rng.pick(pool.length ? pool : WIN_BANK);
 }

@@ -14,6 +14,9 @@ import { ENDINGS, AXIS_LABEL, AXIS_VALUE, TOTAL_ENDINGS } from '../narrative/end
 import { COURSE_PRICE, RATE_PER_HOUR, freedomProgress, moneyVerdict, type ShiftPay } from '../sim/economy';
 import { saveSettings } from '../engine/save';
 import { notebook, CAT_COLOR, CAT_LABEL, type NoteCat } from '../sim/notebook';
+import { habits, type Habit } from '../sim/habits';
+import { cardfile } from '../sim/cardfile';
+import { nightEvents } from '../sim/events';
 import type { ScaleId } from '../narrative/types';
 
 function host(): HTMLElement {
@@ -66,6 +69,7 @@ function sheet(
 const TABS = (): { label: string; on?: boolean; go: () => void }[] => [
   { label: 'Досье', go: openDossier },
   { label: 'Блокнот', go: openNotebook },
+  { label: 'Картотека', go: openCardFile },
   { label: 'Разбор решений', go: openLedger },
   { label: 'Финалы', go: openGallery },
   { label: 'Настройки', go: openSettings },
@@ -124,6 +128,38 @@ export function openDossier(): void {
           `<div style="font-size:12.5px;color:var(--ink-2);margin-top:5px">${esc(moneyVerdict())}</div>`;
         b.appendChild(econ);
 
+        const taken = habits.list();
+        if (taken.length) {
+          const h3 = el('div');
+          h3.style.cssText =
+            'margin-top:20px;font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.8px;color:var(--ink-3);text-transform:uppercase';
+          h3.textContent = 'привычки';
+          b.appendChild(h3);
+          for (const t of taken) {
+            const r = el('div');
+            r.style.cssText = `padding:8px 11px;margin-top:6px;background:var(--panel-2);border-left:3px solid ${KIND_COLOR[t.kind]}`;
+            r.innerHTML =
+              `<div style="font-size:13.5px;font-weight:700">${esc(t.name)}</div>` +
+              `<div style="font-size:12.5px;color:var(--ink-2);line-height:1.45;margin-top:2px">${esc(t.effect)}</div>`;
+            b.appendChild(r);
+          }
+        }
+        if (nightEvents.current.length) {
+          const h4 = el('div');
+          h4.style.cssText =
+            'margin-top:20px;font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.8px;color:var(--ink-3);text-transform:uppercase';
+          h4.textContent = 'этой ночью';
+          b.appendChild(h4);
+          for (const e of nightEvents.current) {
+            const r = el('div');
+            r.style.cssText = 'padding:8px 11px;margin-top:6px;background:var(--panel-2);border-left:3px solid var(--blood)';
+            r.innerHTML =
+              `<div style="font-size:13.5px;font-weight:700">${esc(e.title)}</div>` +
+              `<div style="font-size:12.5px;color:var(--ink-2);line-height:1.45;margin-top:2px">${esc(e.announce[0])}</div>`;
+            b.appendChild(r);
+          }
+        }
+
         const conf = codex.conflicts().length;
         const note = el('div');
         note.style.cssText = 'margin-top:18px;font-size:12.5px;color:var(--amber);line-height:1.55';
@@ -141,7 +177,7 @@ export function openDossier(): void {
 
 export function openLedger(): void {
   const tabs = TABS();
-  tabs[1].on = true;
+  tabs[3].on = true;
   host().appendChild(
     sheet(
       'Разбор решений',
@@ -247,11 +283,81 @@ export function openNotebook(): void {
   );
 }
 
+// ═══════════════════════ картотека
+
+const OUT_LABEL: Record<string, [string, string]> = {
+  resolved: ['решено', 'var(--mint)'],
+  resolvedSlow: ['частично', 'var(--amber)'],
+  escalated: ['передано', 'var(--violet)'],
+  abandoned: ['ушёл', 'var(--ink-3)'],
+  complaint: ['жалоба', 'var(--blood)'],
+  thanks: ['спасибо', 'var(--cyan)'],
+};
+
+export function openCardFile(): void {
+  const tabs = TABS();
+  tabs[2].on = true;
+  cardfile.load();
+  host().appendChild(
+    sheet(
+      'Картотека абонентов',
+      (b) => {
+        const st = cardfile.stats();
+        const intro = el('div');
+        intro.style.cssText = 'font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:14px';
+        intro.innerHTML = rich(
+          `Через линию прошло **${cardfile.count()}** ${plural(cardfile.count(), 'человек', 'человека', 'человек')}. ` +
+            'Постоянные возвращаются — помнить их выгодно и по-человечески.',
+        );
+        b.appendChild(intro);
+
+        const row = el('div');
+        row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px';
+        for (const [k, n] of Object.entries(st)) {
+          if (!n) continue;
+          const [lab, col] = OUT_LABEL[k];
+          const c = el('span');
+          c.style.cssText = `font-family:var(--f-mono);font-size:11px;padding:4px 9px;border:1px solid ${col};color:${col}`;
+          c.textContent = `${lab} · ${n}`;
+          row.appendChild(c);
+        }
+        b.appendChild(row);
+
+        const section = (title: string, list: ReturnType<typeof cardfile.regulars>): void => {
+          if (!list.length) return;
+          const h = el('div');
+          h.style.cssText =
+            'margin:16px 0 8px;font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.8px;color:var(--ink-3);text-transform:uppercase';
+          h.textContent = title;
+          b.appendChild(h);
+          for (const c of list) {
+            const [lab, col] = OUT_LABEL[c.lastOutcome];
+            const r = el('div');
+            r.style.cssText = `display:flex;gap:12px;align-items:baseline;padding:8px 11px;margin-bottom:5px;background:var(--panel-2);border-left:3px solid ${col}`;
+            r.innerHTML =
+              `<span style="font-size:13.5px;font-weight:700;flex:0 0 auto;min-width:150px">${esc(c.name)}</span>` +
+              `<span style="font-size:12.5px;color:var(--ink-2);flex:1 1 auto">${esc(c.topic)}</span>` +
+              `<span style="font-family:var(--f-mono);font-size:10.5px;color:${col};flex:0 0 auto">${esc(lab)}</span>` +
+              `<span style="font-family:var(--f-mono);font-size:10.5px;color:var(--ink-3);flex:0 0 auto">${c.visits > 1 ? `×${c.visits} · ` : ''}ночь ${c.lastNight}</span>`;
+            b.appendChild(r);
+          }
+        };
+        section(`постоянные · ${cardfile.regulars().length}`, cardfile.regulars());
+        section(`остальные · ${cardfile.others().length}`, cardfile.others().slice(0, 60));
+
+        if (!cardfile.count())
+          b.appendChild(el('div', 'gauge-why', 'Пока пусто. Карточка заводится, когда обращение закрыто.'));
+      },
+      tabs,
+    ),
+  );
+}
+
 // ═══════════════════════ галерея финалов
 
 export function openGallery(): void {
   const tabs = TABS();
-  tabs[2].on = true;
+  tabs[4].on = true;
   host().appendChild(
     sheet(
       'Финалы',
@@ -305,7 +411,7 @@ const TONE_COLOR: Record<string, string> = {
 
 export function openSettings(): void {
   const tabs = TABS();
-  tabs[3].on = true;
+  tabs[5].on = true;
   host().appendChild(
     sheet(
       'Настройки',
@@ -367,6 +473,82 @@ function toggle(label: string, sub: string, key: keyof typeof store.settings): H
     bus.emit(EV.stateChanged);
   };
   return r;
+}
+
+// ═══════════════════════ выбор привычки
+
+const KIND_LABEL: Record<Habit['kind'], string> = {
+  good: 'ровно',
+  trade: 'обмен',
+  odd: 'странно',
+};
+const KIND_COLOR: Record<Habit['kind'], string> = {
+  good: 'var(--mint)',
+  trade: 'var(--amber)',
+  odd: 'var(--violet)',
+};
+
+export function showHabitPick(night: number, onPick: () => void): void {
+  const offer = habits.offer(night);
+  if (!offer.length) {
+    onPick();
+    return;
+  }
+  const n = sheet(
+    'Что-то в себе поменять',
+    (b) => {
+      const intro = el('div');
+      intro.style.cssText = 'font-size:13.5px;color:var(--ink-2);line-height:1.6;margin-bottom:16px';
+      intro.innerHTML = rich(
+        'Семь ночей подряд одинаковыми не бывают — что-то меняешь. ' +
+          'Купила термос, завела список, перестала пить кофе. **Выберите одно.**',
+      );
+      b.appendChild(intro);
+
+      const grid = el('div');
+      grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px';
+      for (const h of offer) {
+        const card = el('button', 'habit-card');
+        card.style.setProperty('--hc', KIND_COLOR[h.kind]);
+        card.innerHTML =
+          `<span class="hk">${KIND_LABEL[h.kind]}</span>` +
+          `<span class="hn">${esc(h.name)}</span>` +
+          `<span class="hf">${esc(h.flavour)}</span>` +
+          `<span class="he">${esc(h.effect)}</span>`;
+        card.onclick = () => {
+          sfx.resolved();
+          habits.take(h.id);
+          n.remove();
+          onPick();
+        };
+        grid.appendChild(card);
+      }
+      b.appendChild(grid);
+
+      const taken = habits.list();
+      if (taken.length) {
+        const h3 = el('div');
+        h3.style.cssText =
+          'margin-top:20px;font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.8px;color:var(--ink-3);text-transform:uppercase';
+        h3.textContent = 'уже есть';
+        b.appendChild(h3);
+        const row = el('div');
+        row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';
+        for (const t of taken) {
+          const c = el('span');
+          c.style.cssText = `font-family:var(--f-mono);font-size:11px;padding:4px 9px;border:1px solid ${KIND_COLOR[t.kind]};color:${KIND_COLOR[t.kind]}`;
+          c.textContent = t.name;
+          c.title = t.effect;
+          row.appendChild(c);
+        }
+        b.appendChild(row);
+      }
+    },
+    undefined,
+    false,
+  );
+  host().appendChild(n);
+  sfx.stinger();
 }
 
 // ═══════════════════════ разбор смены

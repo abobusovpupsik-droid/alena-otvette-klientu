@@ -116,6 +116,32 @@ await shot('r11-notebook');
 await page.evaluate(() => document.querySelector('.sheet .x')?.click());
 await sleep(300);
 
+
+// выбор привычки
+await page.evaluate(() => { window.__alena.habits.reset(); });
+await page.evaluate(() => {
+  const mod = window.__alena;
+  mod.store.s.shift = 2;
+  document.querySelectorAll('.sheet').forEach((x) => x.remove());
+});
+await page.evaluate(() => { window.__alena.showHabitPick?.(3, () => {}); });
+await sleep(700);
+await shot('r12-habits');
+await page.evaluate(() => document.querySelectorAll('.sheet').forEach((x) => x.remove()));
+await sleep(300);
+
+// радио
+await page.evaluate(() => { window.__alena.director.debugJump({ night: 4 }); });
+await sleep(900);
+await page.evaluate(() => { window.__alena.bus.emit('ui:radio'); });
+await sleep(5200);
+await shot('r13-radio');
+
+// ночное происшествие
+await page.evaluate(() => { window.__alena.director.debugJump({ night: 5 }); });
+await sleep(2200);
+await shot('r14-event');
+
 // боссфайт
 await page.evaluate(() => {
   window.__alena.director.debugJump({ night: 2, scene: ['boss', 'legend'] });

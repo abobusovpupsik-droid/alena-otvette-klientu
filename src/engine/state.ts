@@ -154,6 +154,11 @@ export function newGameState(seed = randomSeed(), difficulty: Difficulty = 'norm
 class Store {
   s: GameState = newGameState();
   settings: Settings = defaultSettings();
+  /**
+   * Множители прироста шкал. Сюда подключаются привычки и ночные события,
+   * чтобы state не знал о них напрямую и не возникало круговых зависимостей.
+   */
+  scaleMods: Partial<Record<ScaleId, () => number>> = {};
 
   reset(seed?: number, difficulty?: Difficulty, carry?: { runs: RunRecord[]; ngPlus: number }) {
     const prevRuns = carry?.runs ?? this.s.runs;
@@ -253,6 +258,8 @@ class Store {
 
   /** Сложность масштабирует наказания, но не награды — как в жизни. */
   private scaled(id: ScaleId, d: number): number {
+    const mod = this.scaleMods[id]?.() ?? 1;
+    d *= mod;
     const diff = this.s.difficulty;
     const bad =
       (id === 'stress' || id === 'suspicion' || id === 'weird') ? d > 0 : d < 0;

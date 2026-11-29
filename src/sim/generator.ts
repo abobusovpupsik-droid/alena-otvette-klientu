@@ -11,6 +11,7 @@
  */
 import { Rng } from '../engine/rng';
 import { store } from '../engine/state';
+import { nightEvents } from './events';
 import {
   ARCHETYPES,
   FIRST_NAMES,
@@ -139,8 +140,8 @@ export function generateTicket(rng: Rng, night: number, index: number): GenTicke
     archetype: arch,
     problem,
     topic: problem.topic,
-    aggression: clamp(arch.aggression + rng.int(-10, 14) + (night - 1) * 3, 0, 100),
-    patience: Math.round(arch.patience * patMul * nightMul),
+    aggression: clamp((arch.aggression + rng.int(-10, 14) + (night - 1) * 3) * nightEvents.aggression(), 0, 100),
+    patience: Math.round(arch.patience * patMul * nightMul * nightEvents.patience()),
     trust: clamp(arch.trust + rng.int(-10, 10), 0, 100),
     opening,
     notes,
@@ -245,5 +246,6 @@ function clamp(v: number, a: number, b: number): number {
 export function ticketsForNight(night: number): number {
   const base = [0, 4, 5, 6, 6, 7, 7, 5][night] ?? 5;
   const diff = store.s.difficulty;
-  return diff === 'cozy' ? Math.max(3, base - 1) : diff === 'hardcore' ? base + 2 : base;
+  const n = diff === 'cozy' ? Math.max(3, base - 1) : diff === 'hardcore' ? base + 2 : base;
+  return Math.max(3, Math.round(n * nightEvents.tickets()));
 }

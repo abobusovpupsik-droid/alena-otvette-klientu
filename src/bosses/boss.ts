@@ -15,6 +15,16 @@ import { bus, EV } from '../engine/bus';
 import { PATTERNS, type Bullet, type AttackPattern } from './patterns';
 import { BOSSES, type BossAct, type BossDef } from './defs';
 
+const VOICE_COLOR: Record<string, string> = {
+  protocol: '#19e3ff',
+  empathy: '#3ddc97',
+  meme: '#c9ff2e',
+  aggro: '#ff2d78',
+  ignore: '#8a7fa0',
+  escalate: '#9d5cff',
+  secret: '#ffb02e',
+};
+
 export type BossResult = 'spare' | 'kill' | 'lose';
 
 type Mode = 'normal' | 'green' | 'blue' | 'purple';
@@ -65,7 +75,7 @@ export class BossFight {
     this.maxComposure = this.def.composure + (store.s.difficulty === 'cozy' ? 8 : store.s.difficulty === 'hardcore' ? -4 : 0);
     this.composure = this.maxComposure;
 
-    this.root = el('div', 'boss-wrap');
+    this.root = el('div', 'fight');
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.W * 2;
     this.canvas.height = this.H * 2;
@@ -99,26 +109,26 @@ export class BossFight {
   // ───────────────────────────────── разметка
 
   private build(): void {
-    const left = el('div', 'boss-left');
-    this.logEl = el('div', 'boss-log');
-    this.actsEl = el('div', 'boss-acts');
+    const left = el('div', 'fight-left');
+    this.logEl = el('div', 'fight-log');
+    this.actsEl = el('div', 'fight-acts');
     left.append(this.logEl, this.actsEl);
 
-    const right = el('div', 'boss-right');
-    this.nameEl = el('div', 'boss-name', this.def.title);
-    this.enemyBar = el('div', 'boss-enemy-hp');
+    const right = el('div', 'fight-right');
+    this.nameEl = el('div', 'fight-name', this.def.title);
+    this.enemyBar = el('div', 'fight-ehp');
     this.enemyBar.innerHTML = '<i style="width:100%"></i>';
-    this.modeEl = el('div', 'boss-mode mode-normal', 'NORMAL');
+    this.modeEl = el('div', 'fight-mode fm-normal', 'NORMAL');
 
-    const box = el('div', 'boss-box');
+    const box = el('div', 'fight-box');
     box.appendChild(this.canvas);
 
-    this.hpBar = el('div', 'boss-hp');
-    this.hpBar.innerHTML = `<span>СО</span><span class="track"><i style="width:100%"></i></span><span class="v">${this.composure}/${this.maxComposure}</span>`;
+    this.hpBar = el('div', 'fight-hp');
+    this.hpBar.innerHTML = `<span>СО</span><span class="tr"><i style="width:100%"></i></span><span class="v">${this.composure}/${this.maxComposure}</span>`;
 
-    this.hintEl = el('div', 'boss-hint', '');
+    this.hintEl = el('div', 'fight-hint', '');
 
-    const dpad = el('div', 'boss-dpad');
+    const dpad = el('div', 'fight-pad');
     const mk = (label: string, key: string, cls = '') => {
       const b = el('button', cls, label);
       const down = (e: Event) => {
@@ -149,7 +159,7 @@ export class BossFight {
   // ───────────────────────────────── запуск
 
   start(): Promise<BossResult> {
-    document.body.classList.add('boss-active');
+    document.body.classList.add('fighting');
     window.addEventListener('keydown', this.keyHandler, { passive: false });
     window.addEventListener('keyup', this.keyUpHandler);
     bus.emit(EV.bossStart, this.def.id);
@@ -169,7 +179,7 @@ export class BossFight {
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     window.removeEventListener('keydown', this.keyHandler);
     window.removeEventListener('keyup', this.keyUpHandler);
-    document.body.classList.remove('boss-active');
+    document.body.classList.remove('fighting');
     bus.emit(EV.bossEnd, this.def.id);
   }
 
@@ -202,14 +212,15 @@ export class BossFight {
   private renderActs(): void {
     clear(this.actsEl);
     const sparable = this.hp <= this.def.spareAt;
-    this.nameEl.className = `boss-name${sparable ? ' sparable' : ''}`;
+    this.nameEl.className = `fight-name${sparable ? ' spare' : ''}`;
     this.hintEl.textContent = sparable
-      ? 'Имя пожелтело — ПОЩАДИТЬ сработает.'
-      : this.pattern?.tell ?? 'Читай его реплики: в них подсказка, какой ход сработает.';
+      ? '> имя подсвечено: пощада доступна'
+      : this.pattern?.tell ?? '> анализ диалога: противник проговаривается в репликах';
 
     for (const a of this.def.acts) {
       if (!this.actAvailable(a)) continue;
-      const b = el('button', `act v-${a.voice}`, a.label);
+      const b = el('button', 'fact', a.label);
+      b.style.setProperty('--fc', VOICE_COLOR[a.voice] ?? '#ffffff');
       if (this.broken.has(a.id)) {
         b.classList.add('broken');
         b.disabled = true;
@@ -218,7 +229,8 @@ export class BossFight {
       this.actsEl.appendChild(b);
     }
 
-    const spare = el('button', 'act v-empathy hot', 'Пощадить');
+    const spare = el('button', 'fact', 'Пощадить');
+    spare.style.setProperty('--fc', '#ffb02e');
     if (this.broken.has('spare')) {
       spare.classList.add('broken');
       spare.disabled = true;
@@ -291,7 +303,7 @@ export class BossFight {
 
   private updateHpBar(): void {
     const p = Math.max(0, this.composure / this.maxComposure);
-    const track = this.hpBar.querySelector('.track > i') as HTMLElement;
+    const track = this.hpBar.querySelector('.tr > i') as HTMLElement;
     track.style.width = `${p * 100}%`;
     track.style.background = p > 0.5 ? '#ffd93d' : p > 0.25 ? '#ff9f2a' : '#ff4a4a';
     (this.hpBar.querySelector('.v') as HTMLElement).textContent = `${Math.max(0, Math.ceil(this.composure))}/${this.maxComposure}`;
@@ -311,7 +323,7 @@ export class BossFight {
     const id = ph.patterns[Math.floor(this.rnd() * ph.patterns.length)];
     this.pattern = PATTERNS[id];
     this.mode = (this.pattern.mode ?? 'normal') as Mode;
-    this.modeEl.className = `boss-mode mode-${this.mode}`;
+    this.modeEl.className = `fight-mode fm-${this.mode}`;
     this.modeEl.textContent = this.mode.toUpperCase();
     this.hintEl.textContent = this.pattern.tell;
     this.bullets = [];
@@ -330,7 +342,7 @@ export class BossFight {
     this.pattern = null;
     this.bullets = [];
     this.mode = 'normal';
-    this.modeEl.className = 'boss-mode mode-normal';
+    this.modeEl.className = 'fight-mode fm-normal';
     this.modeEl.textContent = 'ХОД ИГРОКА';
     this.renderActs();
   }

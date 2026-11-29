@@ -1,0 +1,113 @@
+/** Быстрые скриншоты рабочего места для визуальной проверки. */
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+
+const GAME = process.env.GAME_URL ?? 'http://localhost:5173/';
+const OUT = new URL('../media/', import.meta.url).pathname;
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5, locale: 'ru-RU' });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+async function shot(n) {
+  await page.screenshot({ path: `${OUT}${n}.png` });
+  console.log('📸', n);
+}
+async function clickText(sel, text, t = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < t) {
+    for (const e of await page.$$(sel)) {
+      if (!(await e.isVisible().catch(() => false))) continue;
+      const s = (await e.innerText().catch(() => '')).toLowerCase();
+      if (s.includes(text.toLowerCase())) {
+        await e.click({ timeout: 3000 }).catch(() => {});
+        return true;
+      }
+    }
+    await sleep(180);
+  }
+  return false;
+}
+
+await page.goto(GAME, { waitUntil: 'networkidle' });
+await sleep(900);
+await shot('r01-boot');
+
+await page.evaluate(() =>
+  localStorage.setItem(
+    'alena.settings.v1',
+    JSON.stringify({ difficulty: 'normal', sound: false, music: false, reduceScares: false, photosensitive: false, profanity: true, fontScale: 1, fastText: true, crt: true }),
+  ),
+);
+await page.reload({ waitUntil: 'networkidle' });
+await sleep(700);
+await clickText('.bigbtn', 'Выйти в смену');
+await page.waitForSelector('.qitem', { timeout: 15000 });
+await sleep(1600);
+await shot('r02-desk');
+
+// открываем первое обращение
+const q = await page.$$('.qitem');
+if (q.length) await q[0].click();
+await page.waitForSelector('.opt', { timeout: 20000 }).catch(() => {});
+await sleep(1400);
+await shot('r03-dialog');
+
+// свод правил: таблица кодов
+await page.evaluate(() => {
+  const btns = [...document.querySelectorAll('.cx-nav button')];
+  const b = btns.find((x) => x.textContent.trim().startsWith('III'));
+  b?.click();
+});
+await sleep(700);
+await page.evaluate(() => {
+  const s = document.querySelector('.cx-sheet');
+  if (s) s.scrollTop = 900;
+});
+await sleep(400);
+await shot('r04-codex-table');
+
+// отвечаем — видно печать
+const o = await page.$$('.opt');
+if (o.length) await o[0].click();
+await sleep(900);
+await shot('r05-typing');
+await sleep(3500);
+await shot('r06-answered');
+
+// всплывающие окна
+for (let i = 0; i < 3; i++) {
+  await page.evaluate(() => window.__alena.director.debugJump({ popup: 'x' }));
+  await sleep(500);
+}
+await sleep(500);
+await shot('r07-popups');
+
+// боссфайт
+await page.evaluate(() => {
+  window.__alena.director.debugJump({ night: 2, scene: ['boss', 'legend'] });
+});
+await page.waitForSelector('.fight-box', { timeout: 12000 }).catch(() => {});
+await sleep(1200);
+await shot('r08-boss');
+
+// хоррор
+await page.evaluate(() => {
+  window.__alena.director.debugJump({ night: 5, scales: { weird: 70 }, scene: ['horror', 'archive'] });
+});
+await sleep(5000);
+await shot('r09-horror');
+
+// финал
+await page.evaluate(() => { window.__alena.director.debugJump({ night: 7, ending: true }); });
+await page.waitForSelector('.ending', { timeout: 12000 }).catch(() => {});
+await sleep(1600);
+await shot('r10-ending');
+
+console.log(errors.length ? `ОШИБКИ: ${errors.slice(0, 5).join(' | ')}` : 'ошибок в консоли нет');
+await browser.close();

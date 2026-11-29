@@ -6,7 +6,7 @@ import { store } from '../engine/state';
 
 export const RATE_PER_HOUR = 230;
 export const SHIFT_HOURS = 8;
-export const BONUS_RESOLVED = 140;
+export const BONUS_RESOLVED = 110;
 export const BONUS_THANKS = 400;
 export const FINE_COMPLAINT = 850;
 export const FINE_ABANDONED = 320;
@@ -34,7 +34,7 @@ export function computeShiftPay(): ShiftPay {
 
   // премия за KPI: платят только выше плана 86 — как и обещали
   const kpi = store.get('kpi');
-  const kpiBonus = kpi >= 86 ? 3200 : kpi >= 75 ? 1100 : 0;
+  const kpiBonus = kpi >= 86 ? 2400 : kpi >= 75 ? 800 : 0;
 
   const lines = [
     { label: `Ставка ${rate} ₽/ч × ${SHIFT_HOURS} ч`, value: base },

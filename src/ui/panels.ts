@@ -1,251 +1,180 @@
 /**
- * Шторки: KPI («панель почему»), «Перечень правил», хроника решений,
- * галерея концовок, настройки/профиль, сводка смены.
+ * Шторки: разбор смены, досье оператора, галерея финалов, настройки, финал.
+ *
+ * Разбор последствий показывается ТОЛЬКО здесь, после ночи. Во время работы
+ * игрок не видит пояснений к своим выборам — он их исследует.
  */
-import { avatarHtml, el, esc, rich } from './dom';
+import { el, esc, rich } from './dom';
 import { SCALE_META, SCALE_ORDER, formatScale, scaleMood } from '../narrative/scales';
 import { store } from '../engine/state';
-import { rulebook } from '../narrative/rules';
 import { bus, EV } from '../engine/bus';
 import { sfx } from '../engine/audio';
+import { codex } from '../narrative/codex';
 import { ENDINGS, AXIS_LABEL, AXIS_VALUE, TOTAL_ENDINGS } from '../narrative/endings';
 import { COURSE_PRICE, RATE_PER_HOUR, freedomProgress, moneyVerdict, type ShiftPay } from '../sim/economy';
 import { saveSettings } from '../engine/save';
-import { installWallpaper } from './dom';
 import type { ScaleId } from '../narrative/types';
 
-function sheet(title: string, build: (body: HTMLElement) => void, tabs?: { label: string; on: boolean; go: () => void }[]): HTMLElement {
+function host(): HTMLElement {
+  return (document.querySelector('.room') as HTMLElement) ?? document.body;
+}
+
+function sheet(
+  title: string,
+  build: (b: HTMLElement) => void,
+  tabs?: { label: string; on?: boolean; go: () => void }[],
+  closable = true,
+): HTMLElement {
   const wrap = el('div', 'sheet');
-  const card = el('div', 'sheet-card');
-  const grab = el('div', 'sheet-grab');
+  const box = el('div', 'sheet-box');
   const head = el('div', 'sheet-head');
   head.innerHTML = `<h2>${esc(title)}</h2>`;
-  const close = el('button', 'sheet-close', '✕');
-  close.onclick = () => {
-    sfx.tap();
-    wrap.remove();
-  };
-  head.appendChild(close);
-  card.append(grab, head);
+  if (closable) {
+    const x = el('button', 'x', '✕');
+    x.onclick = () => {
+      sfx.click();
+      wrap.remove();
+    };
+    head.appendChild(x);
+  }
+  box.appendChild(head);
   if (tabs?.length) {
     const t = el('div', 'sheet-tabs');
     for (const tab of tabs) {
       const b = el('button', tab.on ? 'on' : '', esc(tab.label));
       b.onclick = () => {
-        sfx.tap();
+        sfx.click();
         wrap.remove();
         tab.go();
       };
       t.appendChild(b);
     }
-    card.appendChild(t);
+    box.appendChild(t);
   }
   const body = el('div', 'sheet-body');
   build(body);
-  card.appendChild(body);
-  wrap.appendChild(card);
-  wrap.onclick = (e) => {
-    if (e.target === wrap) wrap.remove();
-  };
+  box.appendChild(body);
+  wrap.appendChild(box);
+  if (closable)
+    wrap.onclick = (e) => {
+      if (e.target === wrap) wrap.remove();
+    };
   return wrap;
 }
 
-function mount(n: HTMLElement): void {
-  (document.querySelector('.frame') ?? document.body).appendChild(n);
-}
-
-const TABS = () => [
-  { label: '📊 Показатели', on: false, go: openKpi },
-  { label: '📕 Перечень правил', on: false, go: openRules },
-  { label: '🧾 Почему так вышло', on: false, go: openWhy },
-  { label: '🏁 Концовки', on: false, go: openGallery },
-  { label: '⚙️ Настройки', on: false, go: openSettings },
+const TABS = (): { label: string; on?: boolean; go: () => void }[] => [
+  { label: 'Досье', go: openDossier },
+  { label: 'Разбор решений', go: openLedger },
+  { label: 'Финалы', go: openGallery },
+  { label: 'Настройки', go: openSettings },
 ];
 
-// ─────────────────────────────── показатели
+// ═══════════════════════ досье оператора
 
-export function openKpi(): void {
+export function openDossier(): void {
   const tabs = TABS();
   tabs[0].on = true;
-  mount(
+  host().appendChild(
     sheet(
-      'Показатели смены',
+      'Досье оператора · таб. 11',
       (b) => {
-        const intro = el('div', 'rules-intro');
+        const intro = el('div');
+        intro.style.cssText = 'font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:14px';
         intro.innerHTML = rich(
-          `Смена **${store.s.shift}** из 5. Это не «магические шкалы» — у каждой есть ` +
-            `объяснение через реальную метрику поддержки. Нажми на строку, чтобы прочитать.`,
+          `Ночь **${store.s.shift}** из 7. Показатели в карточке — те же, что видит отдел качества. ` +
+            'Нажмите на строку, чтобы прочитать, как считается показатель.',
         );
         b.appendChild(intro);
 
         for (const id of SCALE_ORDER) {
           const m = SCALE_META[id];
           const v = store.get(id);
-          const row = el('button', 'scale-row');
           const bip = m.min < 0;
           const pct = bip
-            ? Math.abs(v) / m.max * 50
+            ? 50 + (v / m.max) * 50
             : id === 'money'
               ? Math.max(0, Math.min(100, (v / COURSE_PRICE) * 100))
               : Math.max(0, Math.min(100, ((v - m.min) / (m.max - m.min)) * 100));
+          const row = el('button', 'gauge');
           row.innerHTML =
-            `<span class="scale-ic" style="background:${m.color}22;color:${m.color}">${m.icon}</span>` +
-            `<span class="scale-main"><span class="scale-name">${esc(m.label)}` +
-            `<span class="scale-mood">· ${esc(scaleMood(id, v))}</span></span>` +
-            `<span class="scale-bar${bip ? ' bip' : ''}"><i style="width:${pct.toFixed(1)}%;background:${m.color};${
-              bip && v < 0 ? `margin-left:${(50 - pct).toFixed(1)}%` : ''
-            }"></i></span></span>` +
-            `<span class="scale-val" style="color:${m.color}">${esc(formatScale(id, v))}</span>`;
-          const why = el('div', 'scale-why hidden');
-          why.innerHTML = rich(m.rationale);
+            `<span class="gi">${m.icon}</span>` +
+            `<span><span class="gn">${esc(m.label)} <span style="color:var(--ink-3);font-weight:400;font-size:12px">· ${esc(
+              scaleMood(id, v),
+            )}</span></span>` +
+            `<span class="gb"><i style="width:${pct.toFixed(1)}%;background:${m.color}"></i></span></span>` +
+            `<span class="gv" style="color:${m.color}">${esc(formatScale(id, v))}</span>`;
+          const why = el('div', 'gauge-why hidden');
+          why.textContent = m.rationale;
           row.onclick = () => {
-            sfx.tap();
+            sfx.click();
             why.classList.toggle('hidden');
           };
           b.append(row, why);
         }
 
         const econ = el('div');
-        econ.style.cssText = 'margin-top:16px';
+        econ.style.marginTop = '18px';
         econ.innerHTML =
-          `<div style="font-size:13px;color:var(--text-2);margin-bottom:6px">Путь к свободе — курс «Аналитик данных», ${COURSE_PRICE.toLocaleString('ru-RU')} ₽</div>` +
-          `<div class="freedom-bar"><i style="width:${(freedomProgress() * 100).toFixed(1)}%"></i></div>` +
-          `<div style="font-size:13px;color:var(--text-2);margin-top:6px">${esc(moneyVerdict())} · ставка ${RATE_PER_HOUR} ₽/ч</div>`;
+          `<div style="font-size:12.5px;color:var(--ink-3)">Курс «Аналитик данных» — ${COURSE_PRICE.toLocaleString(
+            'ru-RU',
+          )} ₽ · ставка ${RATE_PER_HOUR} ₽/ч</div>` +
+          `<div class="freedom"><i style="width:${(freedomProgress() * 100).toFixed(1)}%"></i></div>` +
+          `<div style="font-size:12.5px;color:var(--ink-2);margin-top:5px">${esc(moneyVerdict())}</div>`;
         b.appendChild(econ);
 
-        const conflicts = rulebook.conflicts();
-        if (conflicts.length) {
-          const c = el('div');
-          c.style.cssText = 'margin-top:18px;font-size:13px;color:var(--warn);line-height:1.5';
-          c.innerHTML = `⚠️ В действующем перечне ${conflicts.length} ${plural(
-            conflicts.length,
-            'противоречие',
-            'противоречия',
-            'противоречий',
-          )}. Это влияет на оценку: автоконтроль проверяет оба пункта.`;
-          b.appendChild(c);
-        }
+        const conf = codex.conflicts().length;
+        const note = el('div');
+        note.style.cssText = 'margin-top:18px;font-size:12.5px;color:var(--amber);line-height:1.55';
+        note.textContent =
+          `В действующей редакции Свода ${conf} ${plural(conf, 'противоречие', 'противоречия', 'противоречий')}. ` +
+          `Прочитано пунктов: ${codex.readCount()} из ${codex.totalClauses()}.`;
+        b.appendChild(note);
       },
       tabs,
     ),
   );
 }
 
-// ─────────────────────────────── перечень правил
+// ═══════════════════════ разбор решений
 
-export function openRules(highlight?: string[]): void {
+export function openLedger(): void {
   const tabs = TABS();
   tabs[1].on = true;
-  mount(
+  host().appendChild(
     sheet(
-      'Перечень правил',
+      'Разбор решений',
       (b) => {
-        const intro = el('div', 'rules-intro');
+        const intro = el('div');
+        intro.style.cssText = 'font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:14px';
         intro.innerHTML = rich(
-          `Внутренний документ ООО «Ласточка Телеком». Редакция **${rulebook.version}**. ` +
-            `Документ обновляется в процессе смены. Отдельные пункты противоречат друг другу — ` +
-            `это не ошибка отображения.`,
-        );
-        b.appendChild(intro);
-
-        const conflicts = rulebook.conflicts();
-        const vis = rulebook.visible();
-        let section = '';
-        for (const r of vis) {
-          const sec = r.num.split('.')[0];
-          if (sec !== section) {
-            section = sec;
-            const h = el('div');
-            h.style.cssText =
-              'font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--text-3);font-weight:800;margin:14px 0 6px';
-            h.textContent = SECTION_NAMES[sec] ?? `Раздел ${sec}`;
-            b.appendChild(h);
-          }
-          const node = el('button', `rule ${r.state}`);
-          if (highlight?.includes(r.id)) node.style.outline = '2px solid var(--accent)';
-          const conf = conflicts.find(([a, o]) => a.id === r.id || o.id === r.id);
-          const other = conf ? (conf[0].id === r.id ? conf[1] : conf[0]) : null;
-          node.innerHTML =
-            `<span class="rnum">${esc(r.num)}</span>` +
-            `<span class="rtext">${esc(r.text)}` +
-            (other ? `<span class="conflict">⚠️ противоречит п. ${esc(other.num)}</span>` : '') +
-            (r.note ? `<span class="rnote">${esc(r.note)}</span>` : '') +
-            `</span>` +
-            (store.s.rulesRead.has(r.id) ? `<span class="rread">прочитано</span>` : '');
-          node.onclick = () => {
-            sfx.tap();
-            rulebook.markRead(r.id);
-            node.querySelector('.rread')?.remove();
-            const tag = el('span', 'rread', 'прочитано');
-            node.appendChild(tag);
-            if (other) {
-              bus.emit(EV.toast, {
-                text: `П. ${r.num} и п. ${other.num} действуют одновременно. Исполнить можно только один.`,
-                icon: '⚠️',
-                kind: 'rule',
-              });
-            }
-          };
-          b.appendChild(node);
-        }
-
-        const ver = el('div', 'rules-ver');
-        ver.textContent = `редакция ${rulebook.version} · пунктов: ${vis.length} · противоречий: ${conflicts.length}`;
-        b.appendChild(ver);
-      },
-      tabs,
-    ),
-  );
-}
-
-const SECTION_NAMES: Record<string, string> = {
-  '1': 'Раздел 1. Приветствие',
-  '2': 'Раздел 2. Идентификация',
-  '3': 'Раздел 3. Обработка',
-  '4': 'Раздел 4. Тон',
-  '5': 'Раздел 5. Эскалация и закрытие',
-  '6': 'Раздел 6. Модуль «Ласточка»',
-  '7': 'Раздел 7. Служебное',
-  '8': 'Раздел 8. Безопасность',
-  '9': 'Раздел 9. —',
-};
-
-// ─────────────────────────────── почему так вышло
-
-export function openWhy(): void {
-  const tabs = TABS();
-  tabs[2].on = true;
-  mount(
-    sheet(
-      'Почему так вышло',
-      (b) => {
-        const intro = el('div', 'rules-intro');
-        intro.innerHTML = rich(
-          'Хроника решений этого прохождения. Для каждого выбора — что он сдвинул и почему. ' +
-            '**Мелкие** последствия шуршат, **средние** меняют сцены, **крупные** двигают финал.',
+          'Отдел качества разбирает смену постфактум. Во время работы вам этого не показывают — ' +
+            'и правильно делают.',
         );
         b.appendChild(intro);
         const list = store.s.why.slice().reverse();
         if (!list.length) {
-          b.appendChild(el('div', 'scale-why', 'Пока ничего. Смена только началась.'));
+          b.appendChild(el('div', 'gauge-why', 'Разбирать пока нечего.'));
           return;
         }
-        for (const w of list) {
-          const n = el('div', `why-item ${w.weight}`);
+        for (const w of list.slice(0, 120)) {
+          const n = el('div');
+          n.style.cssText = `padding:11px 13px;margin-bottom:7px;background:var(--panel-2);border-left:3px solid ${
+            w.weight === 'major' ? 'var(--blood)' : w.weight === 'medium' ? 'var(--amber)' : 'var(--ink-3)'
+          }`;
           n.innerHTML =
-            `<span class="why-weight">${w.weight === 'major' ? 'крупное' : w.weight === 'medium' ? 'среднее' : 'мелкое'}</span>` +
-            `<div class="why-choice">${esc(w.choiceText)}</div>` +
-            `<div class="why-text">${esc(w.why)}</div>` +
-            (w.deltas.length || w.flags.length
-              ? `<div class="why-deltas">${w.deltas
+            `<div style="font-size:11px;font-family:var(--f-mono);color:var(--ink-3);letter-spacing:1px;text-transform:uppercase">ночь ${w.shift} · ${
+              w.weight === 'major' ? 'крупное' : w.weight === 'medium' ? 'среднее' : 'мелкое'
+            }</div>` +
+            `<div style="font-size:13.5px;font-weight:600;margin:3px 0 4px">«${esc(w.choiceText)}»</div>` +
+            `<div style="font-size:12.5px;color:var(--ink-2);line-height:1.5">${esc(w.why)}</div>` +
+            (w.deltas.length
+              ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px">${w.deltas
                   .map(
                     (d) =>
-                      `<span class="delta-chip ${d.d > 0 ? 'delta-up' : 'delta-down'}">${esc(
-                        SCALE_META[d.id].short,
-                      )} ${d.d > 0 ? '+' : ''}${Math.round(d.d)}</span>`,
+                      `<span style="font-family:var(--f-mono);font-size:11px;padding:1px 6px;background:rgba(255,255,255,.07);color:${
+                        d.d > 0 ? 'var(--mint)' : 'var(--blood)'
+                      }">${esc(SCALE_META[d.id].short)} ${d.d > 0 ? '+' : ''}${Math.round(d.d)}</span>`,
                   )
-                  .join('')}${w.flags
-                  .map((f) => `<span class="delta-chip">флаг · ${esc(f.replace(/^(minor|med|major)\./, ''))}</span>`)
                   .join('')}</div>`
               : '');
           b.appendChild(n);
@@ -256,51 +185,35 @@ export function openWhy(): void {
   );
 }
 
-// ─────────────────────────────── галерея концовок
+// ═══════════════════════ галерея финалов
 
 export function openGallery(): void {
   const tabs = TABS();
-  tabs[3].on = true;
-  mount(
+  tabs[2].on = true;
+  host().appendChild(
     sheet(
-      'Галерея концовок',
+      'Финалы',
       (b) => {
         const seen = new Set(store.s.runs.map((r) => r.endingId));
-        const intro = el('div', 'rules-intro');
+        const intro = el('div');
+        intro.style.cssText = 'font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:14px';
         intro.innerHTML = rich(
-          `Открыто **${seen.size}** из **${TOTAL_ENDINGS}** якорных концовок. ` +
-            `Плюс вариативные эпилоги — они собираются из шести слотов и почти никогда не повторяются.`,
+          `Открыто **${seen.size}** из **${TOTAL_ENDINGS}** якорных финалов. Плюс эпилог, который ` +
+            'собирается из шести слотов и почти никогда не повторяется.',
         );
         b.appendChild(intro);
-        const grid = el('div', 'gallery-grid');
+        const grid = el('div', 'gallery');
         for (const e of ENDINGS) {
           const got = seen.has(e.id);
           const card = el('div', `gcard${got ? '' : ' locked'}`);
+          card.style.borderLeftColor = TONE_COLOR[e.tone];
           card.innerHTML =
-            `<span class="gtone" style="color:${TONE_COLOR[e.tone]}">${TONE_LABEL[e.tone]}</span>` +
+            `<span class="go" style="color:${TONE_COLOR[e.tone]}">${TONE_LABEL[e.tone]}</span>` +
             `<span class="gt">${got ? esc(e.title) : '— — —'}</span>` +
-            `<span class="gtag">${got ? esc(e.tag) : 'не открыта'}</span>`;
+            `<span class="gg">${got ? esc(e.tag) : 'не открыт'}</span>`;
           grid.appendChild(card);
         }
         b.appendChild(grid);
-
-        if (store.s.runs.length) {
-          const h = el('div');
-          h.style.cssText = 'margin-top:18px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--text-3);font-weight:800';
-          h.textContent = 'Прошлые смены';
-          b.appendChild(h);
-          for (const r of store.s.runs.slice(0, 12)) {
-            const n = el('div', 'why-item');
-            const d = new Date(r.at);
-            n.innerHTML =
-              `<div class="why-choice">${esc(r.endingTitle)}</div>` +
-              `<div class="why-text">${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })} · смена ${r.shift} · сид ${r.seed} · ${r.difficulty}</div>`;
-            b.appendChild(n);
-          }
-        }
       },
       tabs,
     ),
@@ -317,88 +230,58 @@ const TONE_LABEL: Record<string, string> = {
   free: 'свобода',
 };
 const TONE_COLOR: Record<string, string> = {
-  warm: '#e0b24a',
-  cold: '#7f8b99',
-  absurd: '#7bc862',
-  horror: '#b86fdb',
-  meta: '#62a8ea',
-  brutal: '#e0574a',
-  free: '#4dcd5e',
+  warm: '#ffb02e',
+  cold: '#8a7fa0',
+  absurd: '#c9ff2e',
+  horror: '#9d5cff',
+  meta: '#19e3ff',
+  brutal: '#ff3b30',
+  free: '#3ddc97',
 };
 
-// ─────────────────────────────── настройки / профиль
+// ═══════════════════════ настройки
 
 export function openSettings(): void {
   const tabs = TABS();
-  tabs[4].on = true;
-  mount(
+  tabs[3].on = true;
+  host().appendChild(
     sheet(
       'Настройки',
       (b) => {
-        const hero = el('div', 'prof-hero');
-        hero.innerHTML =
-          `<div class="pat"></div>` +
-          `<div class="pava">${avatarHtml('АЛ', 6, '🌙', 34)}</div>` +
-          `<h3>Алёна 🌙</h3>` +
-          `<div class="pmeta">табельный 11 · @alena_op11 · ночная смена</div>`;
-        b.appendChild(hero);
-
-        const money = el('div', 'settings-card');
-        money.innerHTML =
-          `<div class="set-row"><span class="set-ic" style="background:#3b82f6">💎</span>` +
-          `<span class="lab">Деньги <span class="set-badge">СМЕНА ${store.s.shift}</span></span>` +
-          `<span class="val">${formatScale('money', store.get('money'))}</span></div>` +
-          `<div class="set-row"><span class="set-ic" style="background:#ef4444">📈</span>` +
-          `<span class="lab">KPI</span><span class="val">${Math.round(store.get('kpi'))}%</span></div>` +
-          `<div class="set-row"><span class="set-ic" style="background:#f59e0b">🎓</span>` +
-          `<span class="lab">До курса</span><span class="val">${esc(moneyVerdict())}</span></div>`;
-        b.appendChild(money);
-
-        const card = el('div', 'settings-card');
-        card.append(
-          toggle('🔊', 'Звук', 'sound'),
-          toggle('🎵', 'Фоновое гудение офиса', 'music'),
-          toggle('😱', 'Меньше скримеров', 'reduceScares'),
-          toggle('⚡', 'Режим фоточувствительности', 'photosensitive'),
-          toggle('🤬', 'Крепкие выражения клиентов', 'profanity'),
-          toggle('🧾', 'Показывать «панель почему»', 'showWhyPanel'),
-          toggle('⏩', 'Быстрый текст', 'fastText'),
+        b.append(
+          toggle('Звук', 'клавиатура, интерфейс, события', 'sound'),
+          toggle('Музыка', 'синтвейв-петля, реагирует на стресс', 'music'),
+          toggle('Меньше скримеров', 'резкие кадры заменяются на тихие', 'reduceScares'),
+          toggle('Режим фоточувствительности', 'без вспышек, мерцания и развёртки', 'photosensitive'),
+          toggle('Быстрый текст', 'печать ответа почти мгновенная', 'fastText'),
+          toggle('Эффект ЭЛТ', 'развёртка, блик, зерно', 'crt'),
         );
-        b.appendChild(card);
-
-        const theme = el('div', 'settings-card');
-        const mkTheme = (id: 'night-swallow' | 'classic', label: string, sub: string) => {
-          const r = el('button', 'set-row');
-          r.innerHTML =
-            `<span class="set-ic" style="background:${id === 'night-swallow' ? '#458428' : '#2b5278'}">🎨</span>` +
-            `<span class="lab">${esc(label)}<span style="display:block;font-size:12px;color:var(--text-2)">${esc(sub)}</span></span>` +
-            `<span class="val">${store.settings.theme === id ? '✓' : ''}</span>`;
-          r.onclick = () => {
-            sfx.tap();
-            store.settings.theme = id;
-            document.documentElement.dataset.theme = id;
-            installWallpaper();
-            saveSettings(store.settings);
-            bus.emit(EV.stateChanged);
-            r.closest('.sheet')?.remove();
-            openSettings();
-          };
-          return r;
+        const sc = el('div', 'setrow');
+        sc.innerHTML = `<span class="lab">Размер текста<small>масштаб интерфейса мониторов</small></span>`;
+        const minus = el('button', 'bigbtn ghost', '−');
+        const plus = el('button', 'bigbtn ghost', '+');
+        minus.style.padding = plus.style.padding = '6px 14px';
+        const val = el('span');
+        val.style.cssText = 'font-family:var(--f-mono);width:44px;text-align:center';
+        val.textContent = store.settings.fontScale.toFixed(2);
+        const set = (d: number) => {
+          store.settings.fontScale = Math.max(0.85, Math.min(1.35, +(store.settings.fontScale + d).toFixed(2)));
+          val.textContent = store.settings.fontScale.toFixed(2);
+          document.documentElement.style.setProperty('--scale', String(store.settings.fontScale));
+          saveSettings(store.settings);
         };
-        theme.append(
-          mkTheme('night-swallow', 'Ночная Ласточка', 'зелёная тема на чёрном, дудл-обои'),
-          mkTheme('classic', 'Классическая тёмная', 'сине-серая палитра мессенджера'),
-        );
-        b.appendChild(theme);
+        minus.onclick = () => set(-0.05);
+        plus.onclick = () => set(0.05);
+        sc.append(minus, val, plus);
+        b.appendChild(sc);
 
         const info = el('div');
-        info.style.cssText = 'font-size:12px;color:var(--text-3);line-height:1.55;padding-top:6px';
+        info.style.cssText = 'margin-top:18px;font-family:var(--f-mono);font-size:11px;color:var(--ink-3);line-height:1.8';
         info.innerHTML = rich(
-          `Сид смены: \`${store.s.seed}\` · сложность: **${
-            { cozy: 'уютная', normal: 'обычная', hardcore: 'хардкор' }[store.s.difficulty]
-          }** · NG+${store.s.ngPlus}\n\n` +
-            'Игра — сатира на работу поддержки. Все совпадения с конкретными компаниями случайны. ' +
-            'Мессенджер «Чиж» и ООО «Ласточка Телеком» вымышлены.',
+          `сид: \`${store.s.seed}\` · сложность: ${
+            { cozy: 'спокойная', normal: 'обычная', hardcore: 'хардкор' }[store.s.difficulty]
+          } · NG+${store.s.ngPlus}\n` +
+            'вся графика и звук сгенерированы кодом · ООО «Ласточка Телеком» и НИИ-14 вымышлены',
         );
         b.appendChild(info);
       },
@@ -407,94 +290,102 @@ export function openSettings(): void {
   );
 }
 
-function toggle(icon: string, label: string, key: keyof typeof store.settings): HTMLElement {
-  const r = el('button', 'set-row');
-  const val = store.settings[key] as boolean;
-  r.innerHTML =
-    `<span class="set-ic" style="background:#3a3a3c">${icon}</span>` +
-    `<span class="lab">${esc(label)}</span>` +
-    `<span class="switch${val ? ' on' : ''}"></span>`;
+function toggle(label: string, sub: string, key: keyof typeof store.settings): HTMLElement {
+  const r = el('button', 'setrow');
+  const v = store.settings[key] as boolean;
+  r.innerHTML = `<span class="lab">${esc(label)}<small>${esc(sub)}</small></span><span class="sw${v ? ' on' : ''}"></span>`;
   r.onclick = () => {
-    sfx.tap();
+    sfx.click();
     (store.settings as any)[key] = !(store.settings as any)[key];
-    r.querySelector('.switch')!.className = `switch${(store.settings as any)[key] ? ' on' : ''}`;
+    const nv = (store.settings as any)[key] as boolean;
+    r.querySelector('.sw')!.className = `sw${nv ? ' on' : ''}`;
     document.documentElement.dataset.photosensitive = store.settings.photosensitive ? '1' : '0';
+    document.documentElement.dataset.crt = store.settings.crt ? 'on' : 'off';
     saveSettings(store.settings);
+    bus.emit(EV.stateChanged);
   };
   return r;
 }
 
-// ─────────────────────────────── сводка смены
+// ═══════════════════════ разбор смены
 
-export function openShiftReport(pay: ShiftPay, rent: number, onNext: () => void, isLast: boolean): void {
+export function showNightReport(pay: ShiftPay, rent: number, last: boolean, next: () => void): void {
   const st = store.curStat();
-  const n = sheet('Смена закрыта', (b) => {
-    const wrap = el('div', 'shift-report');
-    const aht = st.handled ? Math.round(st.ahtSeconds / st.handled) : 0;
-    const fcr = st.handled ? Math.round((st.resolved / st.handled) * 100) : 0;
-    const rows: [string, string][] = [
-      ['Обработано обращений', String(st.handled)],
-      ['Решено (FCR)', `${st.resolved} · ${fcr}% ${fcr >= 86 ? '✅ план' : fcr >= 70 ? '≈ норма отрасли' : '❌ ниже нормы'}`],
-      ['Эскалаций', `${st.escalated}${st.handled ? ` · ${Math.round((st.escalated / st.handled) * 100)}% (норма 5%)` : ''}`],
-      ['Ушли без ответа', String(st.abandoned)],
-      ['Жалоб', String(st.complaints)],
-      ['Благодарностей', String(st.thanks)],
-      ['AHT (среднее)', `${Math.floor(aht / 60)}:${String(aht % 60).padStart(2, '0')} (норма 4:30)`],
-    ];
-    for (const [k, v] of rows) {
-      const r = el('div', 'sr-row');
-      r.innerHTML = `<span>${esc(k)}</span><b>${esc(v)}</b>`;
-      wrap.appendChild(r);
-    }
-    const sep = el('div');
-    sep.style.cssText = 'height:10px';
-    wrap.appendChild(sep);
-    for (const l of pay.lines) {
-      const r = el('div', 'sr-row');
-      r.innerHTML = `<span style="color:var(--text-2);font-size:13.5px">${esc(l.label)}</span><b style="color:${
-        l.value < 0 ? 'var(--danger)' : 'var(--online)'
-      }">${l.value > 0 ? '+' : ''}${l.value.toLocaleString('ru-RU')} ₽</b>`;
-      wrap.appendChild(r);
-    }
-    if (rent > 0) {
-      const r = el('div', 'sr-row');
-      r.innerHTML = `<span style="color:var(--danger)">Аренда (30-е число)</span><b style="color:var(--danger)">−${rent.toLocaleString(
-        'ru-RU',
-      )} ₽</b>`;
-      wrap.appendChild(r);
-    }
-    const tot = el('div', 'sr-total');
-    tot.innerHTML = `<span>За смену</span><span style="color:${pay.total >= 0 ? 'var(--online)' : 'var(--danger)'}">${
-      pay.total > 0 ? '+' : ''
-    }${pay.total.toLocaleString('ru-RU')} ₽</span>`;
-    wrap.appendChild(tot);
+  const aht = st.handled ? Math.round(st.ahtSeconds / st.handled) : 0;
+  const fcr = st.handled ? Math.round((st.resolved / st.handled) * 100) : 0;
+  const n = sheet(
+    `Смена сдана · ночь ${store.s.shift} из 7`,
+    (b) => {
+      const rows: [string, string, string?][] = [
+        ['Обработано обращений', String(st.handled)],
+        ['Решено с первого контакта', `${st.resolved} · ${fcr}%`, fcr >= 86 ? 'pos' : fcr < 60 ? 'neg' : ''],
+        ['Передано старшему', `${st.escalated}${st.handled ? ` · ${Math.round((st.escalated / st.handled) * 100)}%` : ''}`],
+        ['Ушли, не дождавшись', String(st.abandoned), st.abandoned ? 'neg' : ''],
+        ['Жалоб', String(st.complaints), st.complaints ? 'neg' : ''],
+        ['Благодарностей', String(st.thanks), st.thanks ? 'pos' : ''],
+        ['Среднее время обработки', `${Math.floor(aht / 60)}:${String(aht % 60).padStart(2, '0')}`],
+      ];
+      for (const [k, v, cls] of rows) {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k">${esc(k)}</span><span class="v ${cls ?? ''}">${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+      const gap = el('div');
+      gap.style.height = '12px';
+      b.appendChild(gap);
+      for (const l of pay.lines) {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k" style="font-size:13px">${esc(l.label)}</span><span class="v ${
+          l.value < 0 ? 'neg' : 'pos'
+        }">${l.value > 0 ? '+' : ''}${l.value.toLocaleString('ru-RU')} ₽</span>`;
+        b.appendChild(r);
+      }
+      if (rent > 0) {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k" style="color:var(--blood)">Аренда, 30-е число</span><span class="v neg">−${rent.toLocaleString(
+          'ru-RU',
+        )} ₽</span>`;
+        b.appendChild(r);
+      }
+      const tot = el('div', 'stotal');
+      tot.innerHTML = `<span>За ночь</span><span style="color:${
+        pay.total >= 0 ? 'var(--mint)' : 'var(--blood)'
+      }">${pay.total > 0 ? '+' : ''}${pay.total.toLocaleString('ru-RU')} ₽</span>`;
+      b.appendChild(tot);
 
-    const fb = el('div');
-    fb.innerHTML =
-      `<div style="font-size:13px;color:var(--text-2);margin:14px 0 6px">Путь к свободе</div>` +
-      `<div class="freedom-bar"><i style="width:${(freedomProgress() * 100).toFixed(1)}%"></i></div>` +
-      `<div style="font-size:13px;color:var(--text-2);margin-top:6px">${esc(moneyVerdict())}</div>`;
-    wrap.appendChild(fb);
+      const fb = el('div');
+      fb.innerHTML =
+        `<div style="font-size:12.5px;color:var(--ink-3);margin-top:14px">Путь к свободе</div>` +
+        `<div class="freedom"><i style="width:${(freedomProgress() * 100).toFixed(1)}%"></i></div>` +
+        `<div style="font-size:12.5px;color:var(--ink-2);margin-top:5px">${esc(moneyVerdict())}</div>`;
+      b.appendChild(fb);
 
-    const btn = el('button', 'btn wide', isLast ? 'Ночь инвентаризации окончена' : `Смена ${store.s.shift + 1} →`);
-    btn.style.marginTop = '18px';
-    btn.onclick = () => {
-      sfx.tap();
-      n.remove();
-      onNext();
-    };
-    wrap.appendChild(btn);
-    b.appendChild(wrap);
-  });
-  (n.querySelector('.sheet-close') as HTMLElement).style.display = 'none';
-  n.onclick = null;
-  mount(n);
+      const acts = el('div');
+      acts.style.cssText = 'display:flex;gap:9px;margin-top:22px;flex-wrap:wrap';
+      const go = el('button', 'bigbtn', last ? 'Закрыть ночь инвентаризации' : `Ночь ${store.s.shift + 1}`);
+      go.onclick = () => {
+        sfx.click();
+        n.remove();
+        next();
+      };
+      const led = el('button', 'bigbtn ghost', 'Разбор решений');
+      led.onclick = () => {
+        sfx.click();
+        openLedger();
+      };
+      acts.append(go, led);
+      b.appendChild(acts);
+    },
+    undefined,
+    false,
+  );
+  host().appendChild(n);
   sfx.shiftEnd();
 }
 
-// ─────────────────────────────── финальный экран
+// ═══════════════════════ финал
 
-export function showEnding(opts: {
+export function showEnding(o: {
   title: string;
   tone: string;
   body: string[];
@@ -504,47 +395,54 @@ export function showEnding(opts: {
   onRestart: () => void;
   onGallery: () => void;
 }): void {
-  const n = el('div', `ending-screen tone-${opts.tone}`);
+  const n = el('div', 'ending');
+  n.style.setProperty('--tone', TONE_GLOW[o.tone] ?? 'rgba(255,45,120,.2)');
+  const inner = el('div', 'ending-inner');
   const axes = store.s.axes;
-  n.innerHTML =
-    `<div class="ending-kicker">смена ${store.s.shift} · 06:00 · конец</div>` +
-    `<h1 class="ending-title">${esc(opts.title)}</h1>` +
-    `<div class="ending-body">${opts.body.map((p) => `<p>${rich(p)}</p>`).join('')}</div>` +
-    `<div class="ending-reveal">${rich(opts.revelation)}</div>` +
-    `<div class="ending-axes">${(Object.keys(axes) as (keyof typeof axes)[])
-      .map(
-        (k) =>
-          `<span class="axis-chip">${esc(AXIS_LABEL[k])}: <b>${esc(AXIS_VALUE[axes[k] as string] ?? String(axes[k]))}</b></span>`,
-      )
+  inner.innerHTML =
+    `<div class="kick">ночь ${store.s.shift} · 06:00 · смена завершена</div>` +
+    `<h1>${esc(o.title)}</h1>` +
+    o.body.map((p) => `<p>${rich(p)}</p>`).join('') +
+    `<div class="reveal">${rich(o.revelation)}</div>` +
+    `<div class="axes">${(Object.keys(axes) as (keyof typeof axes)[])
+      .map((k) => `<span class="axis">${esc(AXIS_LABEL[k])}: <b>${esc(AXIS_VALUE[axes[k] as string] ?? '')}</b></span>`)
       .join('')}</div>` +
-    `<span class="ending-tag">${esc(opts.tag)}</span>` +
-    `<div class="ending-epilogue"><h3>Эпилог</h3><ul>${opts.epilogue
-      .map((t) => `<li>${rich(t)}</li>`)
-      .join('')}</ul></div>`;
-
-  const acts = el('div', 'ending-actions');
-  const again = el('button', 'btn', 'Ещё одна ночь (NG+)');
+    `<span class="tag">${esc(o.tag)}</span>` +
+    `<h3>Эпилог</h3><ul>${o.epilogue.map((t) => `<li>${rich(t)}</li>`).join('')}</ul>`;
+  const acts = el('div', 'acts');
+  const again = el('button', 'bigbtn', 'Ещё одна ночь');
   again.onclick = () => {
-    sfx.tap();
+    sfx.click();
     n.remove();
-    opts.onRestart();
+    o.onRestart();
   };
-  const gal = el('button', 'btn ghost', 'Галерея концовок');
+  const gal = el('button', 'bigbtn ghost', 'Все финалы');
   gal.onclick = () => {
-    sfx.tap();
-    opts.onGallery();
+    sfx.click();
+    o.onGallery();
   };
   acts.append(again, gal);
-  n.appendChild(acts);
-  mount(n);
+  inner.appendChild(acts);
+  n.appendChild(inner);
+  host().appendChild(n);
   sfx.ending();
 }
 
+const TONE_GLOW: Record<string, string> = {
+  warm: 'rgba(255,176,46,.22)',
+  cold: 'rgba(120,130,160,.16)',
+  absurd: 'rgba(201,255,46,.18)',
+  horror: 'rgba(157,92,255,.24)',
+  meta: 'rgba(25,227,255,.2)',
+  brutal: 'rgba(255,59,48,.26)',
+  free: 'rgba(61,220,151,.2)',
+};
+
 function plural(n: number, one: string, few: string, many: string): string {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
+  const a = n % 10;
+  const b = n % 100;
+  if (a === 1 && b !== 11) return one;
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few;
   return many;
 }
 

@@ -1,37 +1,100 @@
 import './styles/theme.css';
-import './styles/chat.css';
+import './styles/terminal.css';
+import './styles/codex.css';
 import './styles/ui.css';
 
-import { el, esc, installWallpaper } from './ui/dom';
+import { el, esc, installGrain } from './ui/dom';
 import { installToasts } from './ui/toast';
 import { store } from './engine/state';
 import { loadSettings, saveSettings, loadRuns, loadGame, hasSave, clearSave } from './engine/save';
-import { unlockAudio, startHum } from './engine/audio';
-import { Director } from './engine/director';
-import { rulebook } from './narrative/rules';
+import { unlockAudio, startRoomTone, startTrack, sfx } from './engine/audio';
+import { Director, NIGHT_TITLES, TOTAL_NIGHTS } from './engine/director';
+import { codex } from './narrative/codex';
 import { syncWeirdClass } from './horror/glitch';
 import { randomSeed, dailySeed, seedFromString } from './engine/rng';
-import { openGallery } from './ui/panels';
+import { openGallery, openDossier, openSettings, openLedger } from './ui/panels';
 import { TOTAL_ENDINGS } from './narrative/endings';
 import type { Difficulty } from './narrative/types';
 
+// ════════════════════════════ комната
+
 const app = document.getElementById('app')!;
-const frame = el('div', 'frame');
-const wall = el('div', 'wallpaper');
-frame.appendChild(wall);
-app.appendChild(frame);
+const room = el('div', 'room');
+const desk = el('div', 'desk');
+
+// ── монитор A: терминал оператора
+const monA = el('div', 'monitor term-monitor');
+monA.dataset.label = 'ЭЛТ-14  ·  НИИ-14  ·  раб. место 11';
+const bezelA = el('div', 'bezel');
+monA.append(bezelA, el('div', 'led'));
+
+// ── монитор B: свод правил
+const monB = el('div', 'monitor codex-monitor');
+monB.dataset.label = 'ЭЛТ-9  ·  документооборот';
+const bezelB = el('div', 'bezel');
+monB.append(bezelB, el('div', 'led'));
+
+desk.append(monA, monB);
+
+// ── столешница
+const plate = el('div', 'deskplate');
+room.append(desk, plate);
+app.appendChild(room);
 
 store.settings = loadSettings();
-document.documentElement.dataset.theme = store.settings.theme;
 document.documentElement.dataset.photosensitive = store.settings.photosensitive ? '1' : '0';
-document.documentElement.style.setProperty('--font-scale', String(store.settings.fontScale));
-installWallpaper();
-installToasts(frame);
+document.documentElement.dataset.crt = store.settings.crt ? 'on' : 'off';
+document.documentElement.style.setProperty('--scale', String(store.settings.fontScale));
+installGrain();
+installToasts(room);
 
-const director = new Director(frame);
-director.mount();
+const director = new Director(room);
 
-// ───────────────────────────────────────────── стартовый экран
+// стекло/развёртка поверх обоих экранов
+for (const [bez, node] of [
+  [bezelA, director.term.root],
+  [bezelB, director.codexView.root],
+] as [HTMLElement, HTMLElement][]) {
+  bez.appendChild(node);
+  bez.append(el('div', 'rollbar'), el('div', 'scan'), el('div', 'glass'));
+}
+
+room.appendChild(director.wm.layer);
+
+// ── предметы на столе
+function deskItem(icon: string, cap: string, onClick: () => void, cls = ''): HTMLElement {
+  const n = el('button', `deskitem ${cls}`);
+  n.innerHTML = `<span class="ico">${icon}</span><span class="cap">${esc(cap)}</span>`;
+  n.onclick = () => {
+    sfx.click();
+    onClick();
+  };
+  return n;
+}
+const mug = deskItem('☕', 'кружка', () => {
+  sfx.sip();
+  store.add('stress', -1.5);
+});
+const dossier = deskItem('🗂', 'досье', () => openDossier());
+const ledger = deskItem('📋', 'разбор', () => openLedger());
+const gear = deskItem('⚙', 'настройки', () => openSettings());
+const ticker = el('div', 'desk-ticker');
+ticker.innerHTML =
+  `<span><b>ЛАСТОЧКА ТЕЛЕКОМ</b> · план по решению с первого контакта на декабрь — 86 % · ` +
+  `перерыв 15 минут фиксируется в системе · рабочее место 7 выведено из эксплуатации 15.11 · ` +
+  `на территории промзоны замечены волки · спасибо за вашу работу · <b>ЛАСТОЧКА ТЕЛЕКОМ</b> · ` +
+  `оцените, пожалуйста, качество обслуживания · </span>`;
+plate.append(mug, dossier, ledger, ticker, gear);
+
+// предупреждение на узких экранах
+const narrow = el('div', 'narrow-warning');
+narrow.innerHTML =
+  `<h2>Это игра для компьютера</h2>` +
+  `<p>Нужен экран шириной хотя бы 760 пикселей: на столе два монитора, и оба придётся читать. ` +
+  `Разверните окно или откройте с ноутбука.</p>`;
+room.appendChild(narrow);
+
+// ════════════════════════════ стартовый экран
 
 async function boot(): Promise<void> {
   const runs = await loadRuns();
@@ -43,29 +106,34 @@ async function boot(): Promise<void> {
   let seed = randomSeed();
   const canContinue = await hasSave();
 
-  const render = () => {
+  const render = (): void => {
     screen.innerHTML = '';
-    const bird = el('div', 'bird', '🐦');
+    const inner = el('div', 'boot-inner');
+
     const h1 = el('h1');
-    h1.innerHTML = 'Алёна,<br>ответьте клиенту';
-    const sub = el('div', 'sub');
-    sub.innerHTML =
-      'Симулятор ночной смены в чате поддержки «Ласточка Телеком». Пять ночей, одиннадцать рабочих мест, ' +
-      'один экспериментальный бот и перечень правил, который иногда дописывает себя сам.<br><br>' +
-      '<b>Каждый выбор что-то двигает.</b> KPI, доверие, стресс, подозрение, деньги, странность и отношения — ' +
-      `и всё это сходится в одну из <b>${TOTAL_ENDINGS} якорных концовок</b> плюс вариативный эпилог.`;
-    screen.append(bird, h1, sub);
+    h1.innerHTML = `Алёна,<br>ответьте клиенту`;
+    const tag = el('div', 'tagline', 'ночная смена · линия поддержки · 23:00—07:00');
+    const lead = el('div', 'lead');
+    lead.innerHTML =
+      'Семь ночей на линии «Ласточка Телеком». Слева — рабочий терминал и очередь. ' +
+      'Справа — <b>Свод правил внутреннего распорядка</b>: 13 глав, 52 статьи, несколько опечатанных разделов ' +
+      'и таблицы, без которых половину обращений не решить. Свод противоречит сам себе. ' +
+      'К пятой ночи он начинает дописывать себя.<br><br>' +
+      `Вам никто не подскажет, какой ответ правильный. <b>${TOTAL_ENDINGS} финалов</b> ` +
+      'собираются из того, что вы сделали, а не из того, что выбрали в конце.';
+    inner.append(h1, tag, lead);
 
     const diffs: [Difficulty, string, string][] = [
-      ['cozy', 'Уютная', 'Меньше наказаний, больше терпения у клиентов. Хоррор мягче.'],
-      ['normal', 'Обычная', 'Как в жизни: план выше нормы отрасли, а смена всё равно восемь часов.'],
-      ['hardcore', 'Хардкор', 'Всё, что бьёт, бьёт в полтора раза сильнее. Увольнение и волки — настоящие.'],
+      ['cozy', 'Спокойная', 'Люди терпеливее, наказания мягче, ночь длиннее на ошибку.'],
+      ['normal', 'Обычная', 'План выше нормы отрасли. Смена всё равно восемь часов.'],
+      ['hardcore', 'Хардкор', 'Очередь длиннее, терпения меньше, всё бьёт в полтора раза.'],
     ];
     const row = el('div', 'boot-row');
     for (const [id, name, desc] of diffs) {
-      const b = el('button', `diff-btn${diff === id ? ' on' : ''}`);
+      const b = el('button', `diff${diff === id ? ' on' : ''}`);
       b.innerHTML = `<b>${esc(name)}</b><span>${esc(desc)}</span>`;
       b.onclick = () => {
+        sfx.click();
         diff = id;
         store.settings.difficulty = id;
         saveSettings(store.settings);
@@ -73,111 +141,97 @@ async function boot(): Promise<void> {
       };
       row.appendChild(b);
     }
-    screen.appendChild(row);
+    inner.appendChild(row);
 
-    const seedLine = el('div', 'seedline');
-    const input = el('input');
+    const sr = el('div', 'seedrow');
+    const input = el('input') as HTMLInputElement;
     input.value = String(seed);
+    input.spellcheck = false;
     input.oninput = () => {
       const v = input.value.trim();
       seed = /^\d+$/.test(v) ? Number(v) >>> 0 : seedFromString(v);
     };
-    const daily = el('button', 'btn ghost');
-    daily.textContent = 'Ежедневная смена';
-    daily.style.padding = '7px 12px';
-    daily.style.fontSize = '13px';
+    const daily = el('button', 'minibtn', 'СМЕНА ДНЯ');
     daily.onclick = () => {
+      sfx.click();
       seed = dailySeed();
       input.value = String(seed);
     };
-    const rnd = el('button', 'btn ghost');
-    rnd.textContent = 'Случайный';
-    rnd.style.padding = '7px 12px';
-    rnd.style.fontSize = '13px';
+    const rnd = el('button', 'minibtn', 'СЛУЧАЙНЫЙ');
     rnd.onclick = () => {
+      sfx.click();
       seed = randomSeed();
       input.value = String(seed);
     };
-    seedLine.append(document.createTextNode('сид смены:'), input, daily, rnd);
-    screen.appendChild(seedLine);
+    sr.append(document.createTextNode('сид смены:'), input, daily, rnd);
+    inner.appendChild(sr);
 
-    const warn = el('div', 'warnbox');
+    const warn = el('div', 'warn');
     warn.innerHTML =
-      '⚠️ <b>Предупреждение.</b> В игре есть резкие звуки, короткие скримеры и глитчи интерфейса. ' +
-      'Их можно смягчить или отключить в настройках в любой момент: «Меньше скримеров» и ' +
-      '«Режим фоточувствительности». Тема 16+: выгорание, давление начальства, тревожные сцены.';
-    screen.appendChild(warn);
+      '<b>Предупреждение.</b> Резкие звуки, короткие пугающие кадры, мерцание и глитчи интерфейса. ' +
+      'Смягчается в настройках: «Меньше скримеров», «Режим фоточувствительности», «Эффект ЭЛТ». ' +
+      'Темы 16+: выгорание, давление на работе, тревожные сцены.';
+    inner.appendChild(warn);
 
-    const actions = el('div', 'boot-row');
-    const start = el('button', 'btn');
-    start.textContent = runs.length ? `Новая ночь (NG+${runs.length})` : 'Выйти в смену';
+    const acts = el('div', 'boot-row');
+    const start = el('button', 'bigbtn', runs.length ? `Выйти в смену · NG+${runs.length}` : 'Выйти в смену');
     start.onclick = async () => {
       unlockAudio();
-      startHum();
+      startRoomTone();
+      startTrack();
       await clearSave();
       store.reset(seed, diff, { runs, ngPlus: runs.length });
-      rulebook.reset();
+      codex.reset();
       syncWeirdClass();
       screen.remove();
-      void director.startShift(1);
+      void director.startNight(1);
     };
-    actions.appendChild(start);
+    acts.appendChild(start);
 
     if (canContinue) {
-      const cont = el('button', 'btn ghost');
-      cont.textContent = 'Продолжить смену';
+      const cont = el('button', 'bigbtn ghost', 'Продолжить');
       cont.onclick = async () => {
         unlockAudio();
-        startHum();
+        startRoomTone();
+        startTrack();
         const ok = await loadGame();
         if (!ok) return;
         store.s.runs = runs;
         store.s.ngPlus = runs.length;
-        rulebook.reset();
+        codex.reset();
         syncWeirdClass();
         screen.remove();
-        void director.startShift(store.s.shift);
+        void director.startNight(store.s.shift);
       };
-      actions.appendChild(cont);
+      acts.appendChild(cont);
     }
-
     if (runs.length) {
-      const gal = el('button', 'btn ghost');
-      gal.textContent = `Галерея (${new Set(runs.map((r) => r.endingId)).size})`;
+      const gal = el('button', 'bigbtn ghost', `Финалы · ${new Set(runs.map((r) => r.endingId)).size}`);
       gal.onclick = () => {
         store.s.runs = runs;
         openGallery();
       };
-      actions.appendChild(gal);
+      acts.appendChild(gal);
     }
-    screen.appendChild(actions);
+    inner.appendChild(acts);
 
-    const foot = el('div');
-    foot.style.cssText = 'font-size:11.5px;color:var(--text-3);line-height:1.6;margin-top:6px';
+    const foot = el('div', 'foot');
     foot.innerHTML =
-      'Управление в боссфайтах: <b>стрелки</b> или <b>WASD</b> (на телефоне — кнопки под сердечком).<br>' +
-      'Вся графика и звук сгенерированы кодом. Мессенджер «Чиж» и ООО «Ласточка Телеком» вымышлены.';
-    screen.appendChild(foot);
+      'ответы выбираются мышью или цифрами 1–6 · в боссфайтах — стрелки или WASD<br>' +
+      'вся графика и звук сгенерированы кодом · ООО «Ласточка Телеком» и НИИ-14 вымышлены';
+    inner.appendChild(foot);
+
+    screen.appendChild(inner);
   };
 
   render();
-  frame.appendChild(screen);
+  room.appendChild(screen);
 }
 
 void boot();
 
-// Отладочный мост: используется визуальным QA и ссылками вида #scene=horror:door
-(window as unknown as Record<string, unknown>).__alena = { store, director, rulebook };
-if (location.hash.startsWith('#scene=')) {
-  const [kind, id] = location.hash.slice(7).split(':');
-  window.setTimeout(() => {
-    document.querySelector('.boot')?.remove();
-    void director.debugJump({ shift: 4, scene: [kind as 'horror' | 'comfort' | 'boss', id] });
-  }, 400);
-}
-
-// разблокировка аудио по первому касанию (политика браузеров)
-const unlock = () => {
+// разблокировка звука по первому действию
+const unlock = (): void => {
   unlockAudio();
   window.removeEventListener('pointerdown', unlock);
   window.removeEventListener('keydown', unlock);
@@ -185,11 +239,13 @@ const unlock = () => {
 window.addEventListener('pointerdown', unlock);
 window.addEventListener('keydown', unlock);
 
-// PWA
+// отладочный мост (используется визуальным QA)
+(window as unknown as Record<string, unknown>).__alena = { store, director, codex, NIGHT_TITLES, TOTAL_NIGHTS };
+
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
-      /* офлайн-режим необязателен */
+      /* офлайн необязателен */
     });
   });
 }

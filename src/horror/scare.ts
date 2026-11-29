@@ -18,8 +18,8 @@ export function spendScare(): void {
 }
 
 export async function jumpscare(kind: 'swallow' | 'wolf' | 'face' = 'face', ms = 850): Promise<void> {
-  const frame = (document.querySelector('.frame') as HTMLElement) ?? document.body;
-  const ov = el('div', 'scare-overlay' + (store.settings.photosensitive ? '' : ' scare-flash'));
+  const frame = (document.querySelector('.room') as HTMLElement) ?? document.body;
+  const ov = el('div', 'scare' + (store.settings.photosensitive ? '' : ' scare-flash'));
   const cv = document.createElement('canvas');
   const w = frame.clientWidth || window.innerWidth;
   const h = frame.clientHeight || window.innerHeight;

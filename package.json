@@ -6,7 +6,7 @@
   "description": "«Алёна, ответьте клиенту» — браузерный симулятор ночной смены в чате поддержки",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc -p tsconfig.build.json --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "check": "tsc --noEmit",
     "test": "tsx tests/run.ts"

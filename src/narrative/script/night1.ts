@@ -284,7 +284,7 @@ export const SHIFT1: Dialogue[] = [
           {
             id: 'cs_cold',
             voice: 'protocol',
-            text: '(боту) Запрос не относится к обслуживанию. (кирюхе) Возвращаю 149 ₽.',
+            text: 'Запрос не относится к обслуживанию. Кирилл, возвращаю 149 ₽, подписка отключена.',
             effects: { scales: { kpi: 6, trust: 8, relBot: -12, suspicion: -3 }, flags: ['med.fcr2', 'med.bot_rebuffed'] },
             why: 'П. 6.2 исполнен дословно. Ласточка не ответила. В логе модуля осталась строка: `query_dropped: user_declined`.',
             resolve: 'resolved',
@@ -438,7 +438,7 @@ export const SHIFT1: Dialogue[] = [
       a: {
         id: 'a',
         incoming: [
-          { text: 'Смена 1 из 5. Обработано: {handled}. Так держать, Алёна!', typing: 700 },
+          { text: 'Смена 1 из 7. Обработано: {handled}. Так держать, Алёна!', typing: 700 },
           {
             text: 'Я экспериментальный модуль подсказок. Версия 0.9.4-night. Я могу предлагать формулировки, но решение всегда за вами.',
             delay: 700,

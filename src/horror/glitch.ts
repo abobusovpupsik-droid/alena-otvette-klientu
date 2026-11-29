@@ -12,7 +12,7 @@ export type GlitchLevel = 'light' | 'strong' | 'text' | 'scanlines';
 
 export function glitch(level: GlitchLevel, target?: HTMLElement): void {
   if (store.settings.photosensitive && level === 'strong') level = 'light';
-  const node = target ?? document.querySelector<HTMLElement>('.frame') ?? document.body;
+  const node = target ?? document.querySelector<HTMLElement>('.room') ?? document.body;
   const cls = `glitch-${level}`;
   node.classList.add(cls);
   sfx.glitch();
@@ -21,7 +21,7 @@ export function glitch(level: GlitchLevel, target?: HTMLElement): void {
 }
 
 export function scanlinesOn(on: boolean): void {
-  const frame = document.querySelector<HTMLElement>('.frame');
+  const frame = document.querySelector<HTMLElement>('.room');
   if (!frame) return;
   frame.classList.toggle('scanlines', on && !store.settings.photosensitive);
 }
@@ -29,9 +29,9 @@ export function scanlinesOn(on: boolean): void {
 /** Уровень «порчи» по шкале странности — подключается к <body>. */
 export function syncWeirdClass(): void {
   const w = store.get('weird');
-  document.body.classList.toggle('weird-1', w >= 20 && w < 45);
-  document.body.classList.toggle('weird-2', w >= 45 && w < 70);
-  document.body.classList.toggle('weird-3', w >= 70);
+  document.body.classList.toggle('w1', w >= 20 && w < 45);
+  document.body.classList.toggle('w2', w >= 45 && w < 70);
+  document.body.classList.toggle('w3', w >= 70);
   scanlinesOn(w >= 55);
 }
 
@@ -43,19 +43,19 @@ export function fakeError(text: string, ms = 2600): void {
     font-family:var(--font-mono);font-size:12.5px;line-height:1.5;color:#e8e8e8;
     box-shadow:0 14px 48px rgba(0,0,0,.7);white-space:pre-wrap`;
   n.textContent = text;
-  (document.querySelector('.frame') ?? document.body).appendChild(n);
+  (document.querySelector('.room') ?? document.body).appendChild(n);
   sfx.glitch();
   window.setTimeout(() => n.remove(), ms);
 }
 
 /** «Веб-камера»: шум на canvas, как в FNAF-мониторе. */
 export function webcam(label = 'CAM 4 · ОПЕРАТОРСКИЙ ЗАЛ', seconds = 7, reveal?: string): void {
-  const frame = document.querySelector('.frame') ?? document.body;
-  const panel = el('div', 'webcam-panel');
+  const frame = document.querySelector('.room') ?? document.body;
+  const panel = el('div', 'webcam');
   const cv = document.createElement('canvas');
   cv.width = 296;
   cv.height = 220;
-  const lab = el('div', 'wc-label');
+  const lab = el('div', 'wl');
   lab.innerHTML = `<span>${label}</span><span class="rec">● REC</span>`;
   panel.append(cv, lab);
   frame.appendChild(panel);

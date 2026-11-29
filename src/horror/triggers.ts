@@ -1,18 +1,19 @@
 /**
  * Хоррор-сцены.
  *
- * Все срабатывают «заслуженно»: либо от конкретного выбора
- * («открыть вложение», «посмотреть логи», «пойти открыть дверь»),
- * либо от накопленной шкалы weird. Ничего случайного.
+ * Правило: ничего случайного. Сцена срабатывает либо от конкретного выбора
+ * («открыть вложение», «посмотреть журнал», «пойти к двери»), либо от
+ * накопленной шкалы странности. Основной инструмент — не визг, а неправильное
+ * поведение знакомого интерфейса и тишина не там, где её ждут.
  */
 import type { Scene, SceneApi } from '../engine/scene';
 import { store } from '../engine/state';
-import { sfx } from '../engine/audio';
+import { sfx, duck } from '../engine/audio';
 import { fakeError, glitch, webcam, syncWeirdClass } from './glitch';
 import { canScare, jumpscare, spendScare } from './scare';
-import { rulebook } from '../narrative/rules';
+import { codex } from '../narrative/codex';
 
-const yes = (id: string, text: string, why: string) => ({
+const opt = (id: string, text: string, why: string) => ({
   id,
   voice: 'ignore' as const,
   text,
@@ -22,133 +23,131 @@ const yes = (id: string, text: string, why: string) => ({
 export const HORROR_SCENES: Record<string, Scene> = {
   // ── открыла вложение smena_14_11.log (4 байта)
   async attachment(api: SceneApi) {
-    api.service('Файл открывается…');
-    await api.wait(900);
+    api.service('Открытие файла…');
+    await api.wait(850);
     fakeError('smena_14_11.log\n\nразмер: 4 байта\nсодержимое:\n\nиди');
-    await api.wait(2600);
+    await api.wait(2500);
     glitch('light');
-    await api.say('anon', 'иди', { typing: 2200 });
-    await api.wait(900);
-    api.presence('печатает…', 'typing');
+    await api.say('anon', 'иди');
+    await api.wait(800);
+    api.presence('печатает…', true);
     await api.wait(4200);
     api.presence('был(а) в сети 14.11');
-    const mid = await api.say('anon', 'извините. ошибка кодировки', { typing: 1600 });
-    await api.wait(1400);
-    api.chat.editMsg(mid, 'извините. ошибка кодировки. там было «иди спать»');
+    await api.say('anon', 'извините. ошибка кодировки');
     await api.wait(1200);
-    api.chat.deleteMsg(mid);
+    api.replaceLast('извините. ошибка кодировки. там было «иди спать»');
+    await api.wait(1300);
+    api.replaceLast('— сообщение удалено —');
     sfx.dread(4);
-    store.add('weird', 6);
+    store.add('weird', 7);
     syncWeirdClass();
     const c = await api.choose([
-      yes('att_sleep', 'Иди спать.', 'Ты ответила файлу. Файл прочитал — в чате появилась «✓✓», хотя у этого номера нет статуса прочтения.'),
-      yes('att_close', 'Закрыть чат.', 'Чат закрыт. В списке он остался — на первой позиции, закреплённый. Ты его не закрепляла.'),
+      opt('att_sleep', 'Иди спать.', 'Ты ответила файлу. Через секунду у сообщения появилась отметка «прочитано». У этого отправителя нет статуса прочтения.'),
+      opt('att_close', 'Закрыть обращение.', 'Обращение закрыто. В очереди оно осталось — первым, с нулевым временем ожидания.'),
     ]);
     if (c.id === 'att_sleep') {
       await api.me('Иди спать.');
-      await api.wait(900);
-      api.chat.markRead();
-      await api.say('anon', 'хорошо', { typing: 3400 });
+      await api.wait(800);
+      await api.say('anon', 'хорошо');
       store.add('weird', 5);
       store.add('relKirill', 6);
     } else {
-      api.toast('Чат закреплён', '📌', 'weird');
+      api.toast('Обращение осталось в очереди', '✕', 'weird');
       store.add('weird', 3);
     }
-    rulebook.apply([{ kind: 'reveal', ruleId: 'r7_6' }]);
     store.flag('kirill.asked');
+    codex.apply([{ kind: 'reveal', clause: '14.2' }, { kind: 'reveal', clause: '14.3' }]);
   },
 
-  // ── логи Кирилла
+  // ── журнал рабочего места 7
   async logs(api: SceneApi) {
     api.service('Открыт журнал смены 14.11 · рабочее место 7');
-    await api.wait(800);
+    await api.wait(700);
     for (const line of [
-      '03:41 · исходящее · клиент 8814 · «Спасибо за обращение. Оцените, пожалуйста, качество обслуживания»',
+      '03:41 · исходящее · абонент 8814 · «Спасибо за обращение. Оцените, пожалуйста, качество обслуживания»',
       '03:43 · входящее · —',
       '03:44 · входящее · —',
       '03:47 · входящее · [отправитель не определён] · «выходи»',
       '03:47 · исходящее · «иду»',
-      '03:47 · сессия завершена · причина: не указана',
+      '03:47 · сеанс завершён · причина не указана',
     ]) {
-      await api.say('kirill', line, { typing: 420, kind: 'text' });
-      await api.wait(260);
+      api.service(line);
+      await api.wait(560);
     }
-    await api.wait(900);
+    await api.wait(800);
     glitch('strong');
     sfx.dread(5);
-    store.add('weird', 8);
+    store.add('weird', 9);
     syncWeirdClass();
-    await api.say('swallow', 'Алёна, вы это видите?', { typing: 1400 });
-    await api.wait(700);
-    await api.say('swallow', 'Уточнение: вопрос некорректен. Я вижу то же, что и вы — у нас общий источник.', { typing: 1800 });
+    await api.say('swallow', 'Алёна, вы это видите?');
+    await api.wait(600);
+    await api.say('swallow', 'Уточнение: вопрос некорректен. Я вижу то же, что и вы — у нас общий источник.');
     const c = await api.choose([
-      yes('lg_who', 'Кто такой «отправитель не определён»?', 'Ласточка: «Поле пустое. Пустое поле — это не отсутствие отправителя. Это отсутствие записи об отправителе».'),
-      yes('lg_close', 'Закрыть журнал.', 'Журнал закрыт. Через 40 секунд он откроется снова, на три секунды, и закроется сам. Ты это увидишь.'),
+      opt('lg_who', 'Кто такой «отправитель не определён»?', 'Поле пустое. Пустое поле — это не отсутствие отправителя, а отсутствие записи о нём.'),
+      opt('lg_close', 'Закрыть журнал.', 'Журнал закрыт. Через сорок секунд он откроется сам — на три секунды.'),
     ]);
     if (c.id === 'lg_who') {
       await api.me('Кто такой «отправитель не определён»?');
-      await api.say('swallow', 'Поле пустое. Пустое поле — это не отсутствие отправителя. Это отсутствие записи об отправителе.', { typing: 2200 });
-      await api.wait(900);
-      await api.say('swallow', 'Разница важная. Я проверяла её на себе.', { typing: 1700 });
+      await api.say('swallow', 'Поле пустое. Пустое поле — это не отсутствие отправителя. Это отсутствие записи об отправителе.');
+      await api.wait(700);
+      await api.say('swallow', 'Разница важная. Я проверяла её на себе.');
       store.add('weird', 7);
       store.add('relBot', 6);
     } else {
       await api.wait(3200);
       api.service('Открыт журнал смены 14.11 · рабочее место 7');
-      await api.wait(2800);
+      await api.wait(2700);
       api.service('Журнал закрыт');
       store.add('weird', 9);
       store.add('stress', 5);
     }
-    store.axis({ kirill: 'notfound' });
+    store.flag('kirill.contact');
+    codex.apply([{ kind: 'unseal', chapter: 'ch10' }]);
   },
 
   // ── удвоенное сообщение
   async doubled(api: SceneApi) {
-    const id = await api.me('Здравствуйте, меня зовут Алёна. Чем могу помочь?');
-    await api.wait(1100);
+    await api.me('Здравствуйте, меня зовут Алёна. Чем могу помочь?');
+    await api.wait(1000);
     glitch('light');
-    await api.say('anon', 'Здравствуйте, меня зовут Алёна. Чем могу помочь?', { typing: 300 });
-    await api.wait(1400);
-    api.chat.addReaction(id, '💀', 1);
-    await api.wait(800);
-    api.presence('печатает…', 'typing');
-    await api.wait(6000);
+    await api.say('anon', 'Здравствуйте, меня зовут Алёна. Чем могу помочь?');
+    await api.wait(1200);
+    api.presence('печатает…', true);
+    await api.wait(5600);
     api.presence('был(а) в сети 14.11');
     store.add('weird', 8);
     syncWeirdClass();
     if (canScare() && !store.settings.reduceScares) {
       spendScare();
-      await jumpscare('face', 780);
+      await jumpscare('face', 760);
     } else {
-      fakeError('CHAT_RENDER_ERROR: duplicate author id "operator_11"\nmerge conflict: operator_11 ↔ operator_11');
+      fakeError('CHAT_RENDER_ERROR\nduplicate author id "operator_11"\nmerge conflict: operator_11 ↔ operator_11');
       await api.wait(2400);
       store.add('stress', 5);
     }
-    await api.say('anon', 'не отвечайте себе', { typing: 2600 });
+    await api.say('anon', 'не отвечайте себе');
   },
 
-  // ── дверь
+  // ── коридор и дверь
   async door(api: SceneApi) {
-    api.service('03:41 · датчик движения в коридоре: активен');
-    await api.wait(1200);
+    api.note('03:41 · датчик движения в коридоре: активен', 'weird');
+    await api.wait(1100);
     sfx.dread(5);
-    api.presence('очень близко', 'plain');
-    await api.wait(1800);
-    webcam('CAM 4 · ОПЕРАТОРСКИЙ ЗАЛ', 7, '11 мест · 12 стульев');
-    await api.wait(7400);
+    api.presence('очень близко');
+    await api.wait(1600);
+    webcam('КАМ 4 · ОПЕРАТОРСКИЙ ЗАЛ', 7, '11 мест · 12 стульев');
+    await api.wait(7200);
     store.add('weird', 9);
     syncWeirdClass();
     const c = await api.choose([
-      yes('dr_back', 'Сесть обратно.', 'Ты села. Датчик движения в коридоре погас через девять минут — ровно столько ты смотрела в экран, не моргая.'),
-      yes('dr_peek', 'Посмотреть в глазок.', 'В глазке коридор и рабочее место 7. С места 7 видно твою спину. Это физически невозможно: место 7 за стеной.'),
+      opt('dr_back', 'Сесть обратно.', 'Ты села. Датчик в коридоре погас через девять минут — ровно столько ты смотрела в экран не моргая.'),
+      opt('dr_peek', 'Подойти к двери и посмотреть в глазок.', 'В глазке коридор и рабочее место 7. С места 7 видно твою спину. Это невозможно: место 7 за стеной.'),
     ]);
     if (c.id === 'dr_peek') {
       glitch('strong');
       if (canScare()) {
         spendScare();
-        await jumpscare('face', 900);
+        await jumpscare('face', 880);
       }
       store.add('weird', 14);
       store.add('stress', 12);
@@ -159,21 +158,22 @@ export const HORROR_SCENES: Record<string, Scene> = {
     }
   },
 
-  // ── звонок в дверь
+  // ── звонок на служебном входе
   async doorbell(api: SceneApi) {
     sfx.doorbell();
-    api.service('🔔 03:40 · звонок служебного входа');
-    await api.wait(2200);
+    api.note('🔔 03:40 · звонок служебного входа', 'weird');
+    await api.wait(2100);
     sfx.doorbell();
-    api.service('🔔 03:40 · звонок служебного входа');
-    await api.wait(2400);
-    rulebook.apply([{ kind: 'reveal', ruleId: 'r8_1' }, { kind: 'reveal', ruleId: 'r8_2' }]);
-    api.toast('В перечень добавлен раздел 8', '📕', 'rule');
+    api.note('🔔 03:40 · звонок служебного входа', 'weird');
+    await api.wait(2300);
+    store.flag('horror.doorbell');
+    codex.apply([{ kind: 'unseal', chapter: 'ch9' }]);
+    api.toast('В Своде снята печать с главы IX', '§', 'rule');
     await api.wait(1200);
     sfx.doorbell();
-    api.service('🔔 03:41 · звонок служебного входа');
-    await api.wait(2600);
-    api.service('03:44 · датчик движения в коридоре: погас');
+    api.note('🔔 03:41 · звонок служебного входа', 'weird');
+    await api.wait(2500);
+    api.note('03:44 · датчик движения в коридоре: погас');
     store.add('weird', 6);
     store.add('stress', 7);
     syncWeirdClass();
@@ -181,42 +181,143 @@ export const HORROR_SCENES: Record<string, Scene> = {
 
   // ── камеры
   async webcam(api: SceneApi) {
-    webcam('CAM 2 · СЛУЖЕБНЫЙ ВХОД', 4, 'СИГНАЛ ОТСУТСТВУЕТ');
-    await api.wait(4600);
-    webcam('CAM 4 · ОПЕРАТОРСКИЙ ЗАЛ', 8, '11 мест · 12 стульев');
-    await api.wait(4000);
+    webcam('КАМ 2 · СЛУЖЕБНЫЙ ВХОД', 4, 'СИГНАЛ ОТСУТСТВУЕТ');
+    await api.wait(4400);
+    webcam('КАМ 4 · ОПЕРАТОРСКИЙ ЗАЛ', 8, '11 мест · 12 стульев');
+    await api.wait(3600);
     store.add('weird', 10);
     store.add('stress', 9);
     syncWeirdClass();
-    await api.say('swallow', 'Камера 2 не отвечает с 03:38.', { typing: 1200 });
+    await api.say('swallow', 'Камера 2 не отвечает с 03:38.');
+    await api.wait(700);
+    await api.say('swallow', 'Камера 4 отвечает. Я не рекомендую смотреть камеру 4.');
     await api.wait(800);
-    await api.say('swallow', 'Камера 4 отвечает. Я не рекомендую смотреть камеру 4.', { typing: 1700 });
-    await api.wait(900);
-    await api.say('swallow', 'Уточнение: рекомендация сформирована не по инструкции. Я не знаю, откуда она.', { typing: 2100 });
+    await api.say('swallow', 'Уточнение: рекомендация сформирована не по инструкции. Я не знаю, откуда она.');
     if (canScare() && store.get('weird') > 55) {
       spendScare();
-      await jumpscare('wolf', 820);
+      await jumpscare('wolf', 800);
+    }
+  },
+
+  // ── архив голоса (новая сцена пятой ночи)
+  async archive(api: SceneApi) {
+    api.service('Открыт каталог: /srv/corpus/voice/');
+    await api.wait(900);
+    for (const l of [
+      'alena_11/0001.wav … alena_11/1104.wav — 1 104 файла, 1 112 ч 40 мин',
+      'источник: студия «Вектор-Аудио», архив 2019–2023',
+      'статус: использован при обучении модуля «Ласточка» 0.9.x',
+    ]) {
+      api.service(l);
+      await api.wait(900);
+    }
+    await api.wait(1200);
+    glitch('strong');
+    duck(0.4, 0.3);
+    sfx.dread(6);
+    store.add('weird', 14);
+    syncWeirdClass();
+    await api.say('swallow', 'Я должна была сказать раньше.');
+    await api.wait(700);
+    await api.say('swallow', 'Когда вы пишете «давайте разберёмся вместе» — это ваша интонация из файла 0417.');
+    await api.wait(900);
+    await api.say('swallow', 'Я не копировала. Я научилась. Это разные вещи, но я не уверена, что для вас.');
+    const c = await api.choose([
+      opt('ar_angry', 'Кто загрузил мой голос в обучающую выборку?', 'Ответ: «Оператор 7. 11 ноября, 04:12. У него был доступ. У него не было права».'),
+      opt('ar_quiet', 'Поэтому я и ушла из студии.', 'Ты сказала боту то, чего не говорила никому в компании. Отношения +, странность +.'),
+      opt('ar_use', 'Тогда говори моим голосом дальше. Мне всё равно.', 'Ты разрешила. Это согласие нигде не оформлено и отменить его будет нечем.'),
+    ]);
+    if (c.id === 'ar_angry') {
+      await api.me('Кто загрузил мой голос в обучающую выборку?');
+      await api.say('swallow', 'Оператор 7. 11 ноября, 04:12. У него был доступ. У него не было права.');
+      await api.wait(800);
+      await api.say('swallow', 'Он оставил комментарий к загрузке: «чтобы она тут не сломалась».');
+      store.add('relKirill', 14);
+      store.add('weird', 8);
+      store.flag('major.voice_found');
+    } else if (c.id === 'ar_quiet') {
+      await api.me('Поэтому я и ушла из студии.');
+      await api.wait(900);
+      await api.say('swallow', 'Я знаю. Файл 1104 обрывается на середине фразы.');
+      await api.wait(900);
+      await api.say('swallow', 'Я не стала дослушивать. Это было бы невежливо.');
+      store.add('relBot', 18);
+      store.add('stress', -6);
+      store.flag('major.voice_shared');
+    } else {
+      await api.me('Тогда говори моим голосом дальше. Мне всё равно.');
+      await api.say('swallow', 'Принято. Я зафиксировала согласие.');
+      await api.wait(900);
+      await api.say('swallow', 'Отменить его технически не предусмотрено.');
+      store.add('weird', 16);
+      store.add('kpi', 6);
+      store.flag('major.voice_archive');
+    }
+    store.flag('bot.trained');
+    codex.apply([{ kind: 'reveal', clause: '12.5' }]);
+  },
+
+  // ── очередь из тех, кто не писал (шестая ночь)
+  async silentqueue(api: SceneApi) {
+    api.note('В очереди 41 обращение. Обращений не поступало.', 'weird');
+    await api.wait(1400);
+    for (const l of [
+      'ожидание: —',
+      'ожидание: —',
+      'ожидание: 4 мес 11 дн',
+      'ожидание: 4 мес 11 дн',
+      'ожидание: 4 мес 11 дн',
+    ]) {
+      api.service(l);
+      await api.wait(620);
+    }
+    glitch('strong');
+    sfx.dread(6);
+    store.add('weird', 16);
+    syncWeirdClass();
+    await api.wait(1100);
+    codex.apply([{ kind: 'unseal', chapter: 'ch12' }]);
+    api.toast('В Своде снята печать с главы XII', '§', 'rule');
+    const c = await api.choose([
+      opt('sq_open', 'Открыть первое.', 'В диалоге пусто. Поле ввода активно. Индикатор «печатает…» горит с твоей стороны, хотя ты не печатаешь.'),
+      opt('sq_close', 'Снять их все одним действием.', 'Сорок одно обращение закрыто за одну секунду. Показатель решения за ночь — 100 %. Это лучший результат в истории отдела.'),
+    ]);
+    if (c.id === 'sq_open') {
+      await api.me('Здравствуйте. Чем могу помочь?');
+      await api.wait(2600);
+      api.presence('печатает…', true);
+      await api.wait(7000);
+      api.presence('—');
+      await api.say('anon', 'ничем');
+      await api.wait(900);
+      await api.say('anon', 'я уже');
+      store.add('weird', 12);
+      store.add('stress', 9);
+      store.flag('major.answered_silent');
+    } else {
+      api.note('Закрыто обращений: 41. Решено: 41. Показатель FCR за ночь: 100 %', 'good');
+      store.apply({ scales: { kpi: 14, suspicion: 16, weird: 10 }, flags: ['major.closed_silent'] });
     }
   },
 
   // ── волки
   async wolves(api: SceneApi) {
-    api.service('05:53 · служебный вход открыт · −8°');
+    api.note('05:53 · служебный вход открыт · −8°', 'bad');
     sfx.dread(6);
-    await api.wait(1800);
+    await api.wait(1700);
     glitch('light');
-    await api.say('swallow', 'Алёна, вернитесь.', { typing: 900 });
-    await api.wait(700);
-    await api.say('swallow', 'П. 8.2 действующей редакции: «На территории промзоны замечены волки».', { typing: 1600 });
-    await api.wait(900);
-    await api.say('swallow', 'Редакция от 28.11. Предыдущая формулировка — «животные». До неё — «собаки».', { typing: 1900 });
-    await api.wait(1100);
-    await api.say('swallow', 'Их четверо.', { typing: 1400 });
+    await api.say('swallow', 'Алёна, вернитесь.');
+    await api.wait(600);
+    await api.say('swallow', 'П. 37.3 действующей редакции: «На территории промышленной зоны замечены волки».');
+    await api.wait(800);
+    await api.say('swallow', 'Редакция от 28.11. До неё — «животные». До неё — «собаки».');
+    await api.wait(1000);
+    await api.say('swallow', 'Их четверо.');
     store.add('weird', 16);
     syncWeirdClass();
     if (canScare()) {
       spendScare();
-      await jumpscare('wolf', 900);
+      await jumpscare('wolf', 880);
     }
   },
 };

@@ -1,13 +1,24 @@
 import type { Dialogue } from '../types';
-import { SHIFT1 } from './shift1';
-import { SHIFT2 } from './shift2';
-import { SHIFT3 } from './shift3';
-import { SHIFT4 } from './shift4';
-import { SHIFT5 } from './shift5';
+import { SHIFT1 } from './night1';
+import { SHIFT2 } from './night2';
+import { SHIFT3 } from './night3';
+import { SHIFT4 } from './night4';
+import { NIGHT5 } from './night5';
+import { NIGHT6 } from './night6';
+import { SHIFT5 as NIGHT7 } from './night7';
 
-export const ALL_DIALOGUES: Dialogue[] = [...SHIFT1, ...SHIFT2, ...SHIFT3, ...SHIFT4, ...SHIFT5];
+/** Сюжетный костяк: семь ночей. Между якорями режиссёр вставляет процедурные обращения. */
+export const ALL_DIALOGUES: Dialogue[] = [
+  ...SHIFT1,
+  ...SHIFT2,
+  ...SHIFT3,
+  ...SHIFT4,
+  ...NIGHT5,
+  ...NIGHT6,
+  ...NIGHT7,
+];
 
-export function dialoguesForShift(n: number): Dialogue[] {
+export function dialoguesForNight(n: number): Dialogue[] {
   return ALL_DIALOGUES.filter((d) => d.shift === n);
 }
 

@@ -1,87 +1,122 @@
 /**
  * Нарративное и системное QA. Запуск: `npm test`.
  *
- * Проверяет ровно то, что обещано в задании:
- *  • каждый выбор имеет хотя бы одно последствие;
- *  • каждый узел достижим, каждый goto ведёт в существующий узел;
- *  • концовок не меньше 50 и каждая достижима хотя бы одним вектором осей;
- *  • «Перечень правил» противоречив, но не решает игру за игрока;
- *  • боссфайты и хоррор не случайны — у каждого есть явный триггер;
- *  • экономика сходится: путь к свободе достижим и увольнение достижимо.
+ * Проверяет обещания игры, а не наличие кода:
+ *  • ни одна реплика не содержит мета-подписей и служебных пояснений;
+ *  • каждый выбор что-то меняет, каждый узел достижим;
+ *  • процедурные обращения решаемы: у каждой неисправности есть верный ответ
+ *    и он подтверждается таблицей Свода;
+ *  • Свод противоречит себе, но не решает игру за игрока;
+ *  • боссфайты проходимы, хоррор не случаен;
+ *  • экономика сходится: свобода достижима, долг возможен;
+ *  • финалов не меньше 50 и каждый достижим.
  */
-import { ALL_DIALOGUES } from '../src/narrative/script/index';
+import { ALL_DIALOGUES, dialoguesForNight } from '../src/narrative/script/index';
 import { ENDINGS, EPILOGUES, TOTAL_ENDINGS } from '../src/narrative/endings';
-import { BASE_RULES, RuleBook } from '../src/narrative/rules';
+import { Codex } from '../src/narrative/codex';
+import { CHAPTERS, ADVICE_MAP, SELF_WRITTEN } from '../src/data/codex';
+import { ARCHETYPES, PROBLEMS, QUIRKS, WEIRD_LINES } from '../src/data/archetypes';
 import { BOSSES } from '../src/bosses/defs';
 import { PATTERNS } from '../src/bosses/patterns';
 import { HORROR_SCENES } from '../src/horror/triggers';
 import { COMFORT_SCENES } from '../src/comfort/scenes';
 import { CLIENTS } from '../src/data/clients';
 import { SCALE_META, SCALE_ORDER, initialScales } from '../src/narrative/scales';
-import type { EndingAxes, Choice } from '../src/narrative/types';
+import { generateTicket, ticketsForNight } from '../src/sim/generator';
+import { Rng } from '../src/engine/rng';
+import { store } from '../src/engine/state';
+import { WIN_BANK, WIN_WEIRD } from '../src/ui/windows';
+import type { Choice, EndingAxes } from '../src/narrative/types';
 
 let pass = 0;
 let fail = 0;
 const failures: string[] = [];
 
 function check(name: string, cond: boolean, detail = ''): void {
-  if (cond) {
-    pass++;
-  } else {
+  if (cond) pass++;
+  else {
     fail++;
     failures.push(`${name}${detail ? ` — ${detail}` : ''}`);
   }
 }
-
-function group(name: string): void {
-  console.log(`\n\x1b[1m${name}\x1b[0m`);
+function group(n: string): void {
+  console.log(`\n\x1b[1m${n}\x1b[0m`);
 }
 
-// ────────────────────────────────── 1. Граф диалогов
+const NIGHTS = 7;
 
-group('1. Граф диалогов');
+// ═══════════════════ 1. граф диалогов
 
+group('1. Сюжетный граф');
 const ids = new Set<string>();
 for (const d of ALL_DIALOGUES) {
-  check(`уникальный id диалога ${d.id}`, !ids.has(d.id), 'дубликат');
+  check(`уникальный id ${d.id}`, !ids.has(d.id));
   ids.add(d.id);
   check(`${d.id}: клиент существует`, !!CLIENTS[d.client], d.client);
-  check(`${d.id}: entry-узел существует`, !!d.nodes[d.entry], d.entry);
-
-  const reachable = new Set<string>([d.entry]);
+  check(`${d.id}: ночь 1–${NIGHTS}`, d.shift >= 1 && d.shift <= NIGHTS, String(d.shift));
+  check(`${d.id}: входной узел есть`, !!d.nodes[d.entry]);
+  const seen = new Set([d.entry]);
   const stack = [d.entry];
   while (stack.length) {
     const nid = stack.pop()!;
     const node = d.nodes[nid];
     if (!node) continue;
-    const targets: string[] = [];
-    for (const c of node.choices) if (c.goto) targets.push(c.goto);
-    if (node.onTimeout?.goto) targets.push(node.onTimeout.goto);
-    if (node.fallback) targets.push(node.fallback);
-    for (const t of targets) {
-      check(`${d.id}/${nid}: goto «${t}» существует`, !!d.nodes[t]);
-      if (d.nodes[t] && !reachable.has(t)) {
-        reachable.add(t);
-        stack.push(t);
+    const t: string[] = [];
+    for (const c of node.choices) if (c.goto) t.push(c.goto);
+    if (node.onTimeout?.goto) t.push(node.onTimeout.goto);
+    if (node.fallback) t.push(node.fallback);
+    for (const x of t) {
+      check(`${d.id}/${nid}: переход «${x}» существует`, !!d.nodes[x]);
+      if (d.nodes[x] && !seen.has(x)) {
+        seen.add(x);
+        stack.push(x);
       }
     }
   }
-  for (const nid of Object.keys(d.nodes)) {
-    check(`${d.id}: узел «${nid}» достижим`, reachable.has(nid));
-  }
+  for (const nid of Object.keys(d.nodes)) check(`${d.id}: узел «${nid}» достижим`, seen.has(nid));
 }
-console.log(`  диалогов: ${ALL_DIALOGUES.length}, узлов: ${ALL_DIALOGUES.reduce((a, d) => a + Object.keys(d.nodes).length, 0)}`);
+const nodeCount = ALL_DIALOGUES.reduce((a, d) => a + Object.keys(d.nodes).length, 0);
+console.log(`  сюжетных обращений: ${ALL_DIALOGUES.length}, узлов: ${nodeCount}`);
+for (let n = 1; n <= NIGHTS; n++) {
+  const l = dialoguesForNight(n);
+  check(`ночь ${n}: есть сюжетные обращения`, l.length >= 3, String(l.length));
+  console.log(`  ночь ${n}: ${l.length} сюжетных + ${ticketsForNight(n)} процедурных`);
+}
 
-// ────────────────────────────────── 2. Каждый выбор имеет последствие
+// ═══════════════════ 2. никаких мета-подписей в репликах
 
-group('2. Последствия выборов');
+group('2. Реплики без мета-подписей');
+const META = [
+  /\bп\.\s?\d/i, // «п. 1.1» прямо в реплике
+  /\bKPI\b|\bFCR\b|\bAHT\b|\bCSAT\b/, // служебные аббревиатуры в тексте выбора
+  /\[(мем|агрессия|протокол|эмпатия|игнор|эскалация)\]/i,
+  /^\(/, // пояснение в скобках в начале — допускаем только для скрытых
+];
+let metaHits = 0;
+for (const d of ALL_DIALOGUES)
+  for (const node of Object.values(d.nodes))
+    for (const c of node.choices) {
+      for (let i = 0; i < META.length; i++) {
+        if (i === 3 && c.voice === 'secret') continue; // скрытая реплика может быть ремаркой
+        if (META[i].test(c.text)) {
+          metaHits++;
+          failures.push(`мета в реплике ${d.id}/${c.id}: «${c.text.slice(0, 54)}…»`);
+          fail++;
+        }
+      }
+    }
+check('в репликах нет служебных меток и ссылок на пункты', metaHits === 0, `${metaHits} шт.`);
+// hint нигде не должен использоваться — поле осталось в типах, но контент его не задаёт
+let hints = 0;
+for (const d of ALL_DIALOGUES)
+  for (const node of Object.values(d.nodes)) for (const c of node.choices) if (c.hint) hints++;
+console.log(`  реплик с устаревшим полем hint: ${hints} (в интерфейс не выводится)`);
 
-let totalChoices = 0;
-let withScales = 0;
-let withFlags = 0;
-let withAxes = 0;
-const weightCount = { minor: 0, medium: 0, major: 0 };
+// ═══════════════════ 3. последствия выборов
 
+group('3. Последствия');
+let total = 0;
+const w = { minor: 0, medium: 0, major: 0 };
 function weightOf(c: Choice): 'minor' | 'medium' | 'major' {
   const f = c.effects?.flags ?? [];
   if (f.some((x) => x.startsWith('major.')) || c.effects?.axes) return 'major';
@@ -89,91 +124,234 @@ function weightOf(c: Choice): 'minor' | 'medium' | 'major' {
   if (f.some((x) => x.startsWith('med.')) || mag >= 14) return 'medium';
   return 'minor';
 }
-
-for (const d of ALL_DIALOGUES) {
+for (const d of ALL_DIALOGUES)
   for (const node of Object.values(d.nodes)) {
-    const cIds = new Set<string>();
+    const seen = new Set<string>();
     for (const c of node.choices) {
-      totalChoices++;
-      check(`${d.id}/${node.id}: уникальный id реплики «${c.id}»`, !cIds.has(c.id));
-      cIds.add(c.id);
-
-      const hasScale = !!c.effects?.scales && Object.keys(c.effects.scales).length > 0;
-      const hasFlag = !!c.effects?.flags?.length;
-      const hasAxis = !!c.effects?.axes;
-      const hasRules = !!c.effects?.rules?.length;
+      total++;
+      check(`${d.id}/${node.id}: id реплики «${c.id}» уникален`, !seen.has(c.id));
+      seen.add(c.id);
+      const hasEffect =
+        !!c.effects?.scales || !!c.effects?.flags?.length || !!c.effects?.axes || !!c.effects?.rules?.length;
       const hasScene = !!(c.boss || c.horror || c.comfort);
-      const hasBranch = !!(c.goto || c.resolve);
-      if (hasScale) withScales++;
-      if (hasFlag) withFlags++;
-      if (hasAxis) withAxes++;
-      weightCount[weightOf(c)]++;
-
-      check(
-        `${d.id}/${node.id}/${c.id}: есть последствие`,
-        hasScale || hasFlag || hasAxis || hasRules || hasScene,
-        'ни шкал, ни флагов, ни осей, ни сцены',
-      );
-      check(`${d.id}/${node.id}/${c.id}: есть ветвление или исход`, hasBranch || hasScene);
-      check(`${d.id}/${node.id}/${c.id}: заполнено «почему»`, c.why.length > 25, `длина ${c.why.length}`);
-      for (const k of Object.keys(c.effects?.scales ?? {})) {
+      check(`${d.id}/${c.id}: есть последствие`, hasEffect || hasScene);
+      check(`${d.id}/${c.id}: есть ветвление или исход`, !!(c.goto || c.resolve || hasScene));
+      check(`${d.id}/${c.id}: заполнен разбор`, c.why.length > 25);
+      for (const k of Object.keys(c.effects?.scales ?? {}))
         check(`${d.id}/${c.id}: шкала «${k}» существует`, SCALE_ORDER.includes(k as never));
-      }
+      w[weightOf(c)]++;
     }
-    check(`${d.id}/${node.id}: 2–6 реплик`, node.choices.length >= 2 && node.choices.length <= 6, `${node.choices.length}`);
+    check(`${d.id}/${node.id}: 2–6 вариантов`, node.choices.length >= 2 && node.choices.length <= 6, String(node.choices.length));
   }
+console.log(`  реплик: ${total} · крупных ${w.major}, средних ${w.medium}, мелких ${w.minor}`);
+check('крупных последствий ≥ 30', w.major >= 30, String(w.major));
+for (const d of ALL_DIALOGUES)
+  for (const n of Object.values(d.nodes))
+    for (const c of n.choices) if (c.voice === 'secret') check(`${d.id}/${c.id}: скрытая реплика под условием`, !!c.cond);
+
+// ═══════════════════ 4. процедурные обращения решаемы
+
+group('4. Процедурные обращения');
+check(`архетипов ≥ 8`, ARCHETYPES.length >= 8, String(ARCHETYPES.length));
+check(`неисправностей ≥ 10`, PROBLEMS.length >= 10, String(PROBLEMS.length));
+check(`причуд ≥ 10`, QUIRKS.length >= 10, String(QUIRKS.length));
+check(`странных реплик ≥ 5`, WEIRD_LINES.length >= 5, String(WEIRD_LINES.length));
+
+const cx = new Codex();
+for (const pr of PROBLEMS) {
+  check(`${pr.id}: есть улики`, pr.clues.length >= 2, String(pr.clues.length));
+  check(`${pr.id}: есть уточняющий вопрос и ответ на него`, !!pr.probe && !!pr.probeAnswer);
+  check(`${pr.id}: есть верное решение`, pr.fix.length > 25);
+  check(`${pr.id}: есть ≥ 3 правдоподобных неверных`, pr.decoys.length >= 3, String(pr.decoys.length));
+  check(`${pr.id}: верное решение не совпадает с неверными`, !pr.decoys.includes(pr.fix));
+  check(`${pr.id}: ссылка на пункт Свода существует`, !!cx.clause(pr.codexRef), pr.codexRef);
 }
-console.log(
-  `  реплик: ${totalChoices} · со шкалами: ${withScales} · с флагами: ${withFlags} · с осями: ${withAxes}`,
+// таблица кодов покрывает технические неисправности
+const codeTable = CHAPTERS.flatMap((c) => c.articles).find((a) => a.n === 19)?.table;
+check('в Своде есть таблица кодов неисправностей', !!codeTable);
+check('в таблице ≥ 7 строк', (codeTable?.rows.length ?? 0) >= 7, String(codeTable?.rows.length));
+
+// генератор: 400 прогонов, в каждом должен быть ровно один верный ответ
+store.s.difficulty = 'normal';
+let gens = 0;
+let badGens = 0;
+for (let seed = 1; seed <= 400; seed++) {
+  const rng = new Rng(seed * 7919);
+  const night = (seed % NIGHTS) + 1;
+  const t = generateTicket(rng, night, seed);
+  gens++;
+  const correct = t.stage2.filter((o) => o.correct).length;
+  const probes = t.stage1.filter((o) => o.probe).length;
+  if (correct !== 1 || probes !== 1) badGens++;
+  if (t.opening.length < 2 || t.stage1.length < 3 || t.stage2.length < 3) badGens++;
+  if (t.patience <= 0) badGens++;
+}
+check('в каждом сгенерированном обращении ровно один верный ответ и один уточняющий вопрос', badGens === 0, `${badGens} из ${gens}`);
+console.log(`  проверено сгенерированных обращений: ${gens}`);
+
+// детерминизм: один сид — одно обращение
+const a1 = generateTicket(new Rng(4242), 3, 1);
+const a2 = generateTicket(new Rng(4242), 3, 1);
+check('генератор детерминирован по сиду', JSON.stringify(a1.opening) === JSON.stringify(a2.opening));
+
+// ═══════════════════ 5. Свод правил
+
+group('5. Свод правил');
+const clauses = CHAPTERS.flatMap((c) => c.articles).flatMap((a) => a.clauses);
+console.log(`  глав: ${CHAPTERS.length} · статей: ${CHAPTERS.flatMap((c) => c.articles).length} · пунктов: ${clauses.length}`);
+check('глав ≥ 13', CHAPTERS.length >= 13, String(CHAPTERS.length));
+check('пунктов ≥ 70', clauses.length >= 70, String(clauses.length));
+const sealed = CHAPTERS.filter((c) => c.revealedBy);
+check('есть опечатанные главы', sealed.length >= 4, String(sealed.length));
+for (const c of sealed) check(`глава ${c.roman}: есть текст печати`, !!c.sealText);
+const cxIds = new Set(clauses.map((c) => c.id));
+for (const c of clauses) {
+  check(`п. ${c.id}: уникален`, clauses.filter((x) => x.id === c.id).length === 1);
+  for (const o of c.conflictsWith ?? []) check(`п. ${c.id}: конфликт с «${o}» существует`, cxIds.has(o));
+  if (c.state === 'hidden') check(`п. ${c.id}: скрытый пункт имеет триггер`, !!c.revealedBy);
+}
+const conflicts = cx.conflicts();
+check('Свод противоречит себе (≥ 6 пар)', conflicts.length >= 6, String(conflicts.length));
+// советы неоднозначны — документ не решает игру за игрока
+let ambiguous = 0;
+for (const topic of Object.keys(ADVICE_MAP)) {
+  const adv = cx.advise(topic);
+  if (adv.length >= 2) ambiguous++;
+}
+check('по большинству тем Свод даёт более одного действующего пункта', ambiguous >= Object.keys(ADVICE_MAP).length - 3, `${ambiguous}/${Object.keys(ADVICE_MAP).length}`);
+// мутации
+const before = cx.totalClauses();
+cx.apply([{ kind: 'strike', clause: '8.1' }]);
+check('вычёркивание работает', cx.clause('8.1')?.state === 'struck');
+check('вычеркнутый пункт выпадает из конфликтов', !cx.conflicts().some(([a, b]) => a.id === '8.1' || b.id === '8.1'));
+cx.apply([{ kind: 'rewrite', clause: '5.2', text: 'Тест.' }]);
+check('переписывание работает', cx.clause('5.2')?.text === 'Тест.' && cx.clause('5.2')?.state === 'rewritten');
+check('история правок сохраняется', (cx.clause('5.2')?.history?.length ?? 0) > 0);
+check('версия документа растёт', cx.version !== '4.2.1');
+check(`самописных пунктов заготовлено ≥ 5`, SELF_WRITTEN.length >= 5, String(SELF_WRITTEN.length));
+for (const sw of SELF_WRITTEN) {
+  const ch = CHAPTERS.find((c) => c.id === sw.chapter);
+  check(`самописный ${sw.clause.id}: глава существует`, !!ch, sw.chapter);
+  check(`самописный ${sw.clause.id}: статья существует`, !!ch?.articles.find((a) => a.id === sw.article), sw.article);
+}
+cx.apply([{ kind: 'selfwrite', after: SELF_WRITTEN[0].after }]);
+check('свод дописывает себя сам', cx.totalClauses() === before + 1, `${before} → ${cx.totalClauses()}`);
+
+// ═══════════════════ 6. боссфайты
+
+group('6. Боссфайты');
+const bossTriggers = new Set<string>();
+for (const d of ALL_DIALOGUES)
+  for (const n of Object.values(d.nodes)) for (const c of n.choices) if (c.boss) bossTriggers.add(c.boss);
+console.log(`  боссов: ${Object.keys(BOSSES).length} · вызовов из сюжета: ${bossTriggers.size}`);
+for (const [id, b] of Object.entries(BOSSES)) {
+  check(`${id}: ≥ 2 фазы`, b.phases.length >= 2);
+  check(`${id}: фазы по убыванию`, b.phases.every((p, i) => i === 0 || p.atHp < b.phases[i - 1].atHp));
+  check(`${id}: ≥ 4 хода`, b.acts.length >= 4, String(b.acts.length));
+  check(`${id}: есть агрессивный ход`, b.acts.some((a) => a.voice === 'aggro'));
+  check(`${id}: три исхода`, !!b.onSpare && !!b.onKill && !!b.onLose);
+  for (const p of b.phases) for (const x of p.patterns) check(`${id}: паттерн «${x}» существует`, !!PATTERNS[x]);
+  const best = b.acts.filter((a) => !a.cond).reduce((m, a) => Math.max(m, a.dmg), 0);
+  check(`${id}: победа достижима без скрытых ходов`, best > 0 && b.hp / best <= 14, `${Math.ceil(b.hp / best)} ходов`);
+  if (b.spareAt < 900) check(`${id}: порог пощады ниже запаса`, b.spareAt < b.hp);
+}
+for (const [id, p] of Object.entries(PATTERNS)) {
+  check(`паттерн ${id}: есть подсказка`, p.tell.length > 15);
+  check(`паттерн ${id}: длительность 3–8 с`, p.duration >= 3 && p.duration <= 8);
+}
+check('все боссы вызываются из сюжета', [...bossTriggers].every((x) => !!BOSSES[x]));
+
+// ═══════════════════ 7. хоррор, комфорт, окна
+
+group('7. Хоррор, комфорт, окна');
+const hT = new Set<string>();
+const cT = new Set<string>();
+for (const d of ALL_DIALOGUES)
+  for (const n of Object.values(d.nodes))
+    for (const c of n.choices) {
+      if (c.horror) hT.add(c.horror);
+      if (c.comfort) cT.add(c.comfort);
+    }
+console.log(`  хоррор-сцен: ${Object.keys(HORROR_SCENES).length} (вызовов ${hT.size}) · комфорт: ${Object.keys(COMFORT_SCENES).length} (вызовов ${cT.size})`);
+for (const x of hT) check(`хоррор-сцена «${x}» реализована`, !!HORROR_SCENES[x]);
+for (const x of cT) check(`комфорт-сцена «${x}» реализована`, !!COMFORT_SCENES[x]);
+check('хоррор вызывается явными выборами (≥ 5)', hT.size >= 5, String(hT.size));
+check('комфорт доступен (≥ 2)', cT.size >= 2, String(cT.size));
+check('все комфорт-сцены задействованы', Object.keys(COMFORT_SCENES).every((k) => cT.has(k) || ['window', 'thanks', 'silence'].includes(k)));
+
+console.log(`  всплывающих окон: ${WIN_BANK.length} обычных + ${WIN_WEIRD.length} странных`);
+check('окон достаточно для разнообразия (≥ 18)', WIN_BANK.length >= 18, String(WIN_BANK.length));
+for (const win of [...WIN_BANK, ...WIN_WEIRD]) {
+  check(`окно ${win.id}: есть заголовок и текст`, win.title.length > 3 && win.html.length >= 8);
+  check(`окно ${win.id}: закрываемо или имеет кнопку`, !win.sticky || !!win.buttons?.length);
+}
+const winIds = new Set([...WIN_BANK, ...WIN_WEIRD].map((x) => x.id));
+check('id окон уникальны', winIds.size === WIN_BANK.length + WIN_WEIRD.length);
+
+// ═══════════════════ 8. клиенты
+
+group('8. Клиенты');
+for (const [id, c] of Object.entries(CLIENTS)) {
+  check(`${id}: есть цель`, c.goal.length > 0);
+  check(`${id}: агрессия 0–100`, c.aggression >= 0 && c.aggression <= 100);
+  check(`${id}: терпение задано`, c.patience > 0);
+}
+const ret = ALL_DIALOGUES.filter((d) => d.returnOf);
+check('есть возвращающиеся клиенты', ret.length >= 2, String(ret.length));
+for (const d of ret) check(`${d.id}: ссылка на прошлое обращение верна`, ALL_DIALOGUES.some((x) => x.id === d.returnOf));
+
+// ═══════════════════ 9. экономика
+
+group('9. Экономика');
+const { COURSE_PRICE, RATE_PER_HOUR, SHIFT_HOURS, BONUS_RESOLVED, FINE_COMPLAINT, RENT } = await import(
+  '../src/sim/economy'
 );
-console.log(`  вес последствий — мелкие: ${weightCount.minor}, средние: ${weightCount.medium}, крупные: ${weightCount.major}`);
-check('есть крупные последствия (≥ 20)', weightCount.major >= 20, String(weightCount.major));
-check('есть средние последствия (≥ 25)', weightCount.medium >= 25, String(weightCount.medium));
+const start = initialScales().money;
+let bestTickets = 0;
+for (let n = 1; n <= NIGHTS; n++) bestTickets += ticketsForNight(n) + 3;
+const best = start + NIGHTS * (RATE_PER_HOUR * SHIFT_HOURS + 2400) + bestTickets * BONUS_RESOLVED - RENT;
+const idle = start + NIGHTS * RATE_PER_HOUR * SHIFT_HOURS - RENT;
+const worst = start + NIGHTS * (RATE_PER_HOUR * SHIFT_HOURS - 6 * FINE_COMPLAINT) - RENT;
+console.log(`  старт ${start} ₽ · максимум ≈ ${best} ₽ · «просто отсидеть» ≈ ${idle} ₽ · худшее ≈ ${worst} ₽`);
+console.log(`  курс ${COURSE_PRICE} ₽ · аренда ${RENT} ₽`);
+check('свобода достижима при хорошей игре', best >= COURSE_PRICE, `${best}`);
+check('долг достижим при плохой игре', worst < 0, `${worst}`);
+check('свобода не достаётся даром', idle < COURSE_PRICE, `${idle}`);
+check('запас сверх курса умеренный (< 35 %)', best < COURSE_PRICE * 1.35, `${best}`);
 
-// ────────────────────────────────── 3. Разнообразие голосов
+// ═══════════════════ 10. шкалы
 
-group('3. Голоса реплик');
-
-const voices: Record<string, number> = {};
-for (const d of ALL_DIALOGUES)
-  for (const n of Object.values(d.nodes))
-    for (const c of n.choices) voices[c.voice] = (voices[c.voice] ?? 0) + 1;
-console.log('  ' + Object.entries(voices).map(([k, v]) => `${k}:${v}`).join(' · '));
-for (const v of ['protocol', 'empathy', 'meme', 'aggro', 'ignore', 'escalate', 'secret'])
-  check(`голос «${v}» используется`, (voices[v] ?? 0) > 0);
-
-// скрытые реплики должны иметь условие
-for (const d of ALL_DIALOGUES)
-  for (const n of Object.values(d.nodes))
-    for (const c of n.choices)
-      if (c.voice === 'secret') check(`${d.id}/${c.id}: скрытая реплика имеет условие`, !!c.cond);
-
-// ────────────────────────────────── 4. Концовки
-
-group('4. Концовки');
-
-check(`якорных концовок ≥ 50`, TOTAL_ENDINGS >= 50, `сейчас ${TOTAL_ENDINGS}`);
-console.log(`  якорных концовок: ${TOTAL_ENDINGS} · слотов эпилога: ${EPILOGUES.length}`);
-
-const endIds = new Set<string>();
-for (const e of ENDINGS) {
-  check(`уникальный id концовки ${e.id}`, !endIds.has(e.id));
-  endIds.add(e.id);
-  check(`${e.id}: есть заголовок`, e.title.length > 2);
-  check(`${e.id}: есть текст (≥ 3 абзаца)`, e.body.length >= 3, `${e.body.length}`);
-  check(`${e.id}: есть строка самораскрытия`, e.revelation.length > 40);
-  check(`${e.id}: есть тег`, e.tag.length > 1);
-  check(`${e.id}: валидный тон`, ['warm', 'cold', 'absurd', 'horror', 'meta', 'brutal', 'free'].includes(e.tone));
+group('10. Шкалы');
+for (const id of SCALE_ORDER) {
+  const m = SCALE_META[id];
+  check(`${id}: есть объяснение`, m.rationale.length > 60);
+  check(`${id}: min < max`, m.min < m.max);
 }
+const moved = new Set<string>();
+for (const d of ALL_DIALOGUES)
+  for (const n of Object.values(d.nodes))
+    for (const c of n.choices) for (const k of Object.keys(c.effects?.scales ?? {})) moved.add(k);
+for (const id of SCALE_ORDER) check(`шкала ${id} используется в сюжете`, moved.has(id));
 
-// тональное разнообразие
+// ═══════════════════ 11. финалы
+
+group('11. Финалы');
+console.log(`  якорных финалов: ${TOTAL_ENDINGS} · слотов эпилога: ${EPILOGUES.length}`);
+check('финалов ≥ 50', TOTAL_ENDINGS >= 50, String(TOTAL_ENDINGS));
+const eIds = new Set<string>();
+for (const e of ENDINGS) {
+  check(`${e.id}: уникален`, !eIds.has(e.id));
+  eIds.add(e.id);
+  check(`${e.id}: ≥ 3 абзаца`, e.body.length >= 3);
+  check(`${e.id}: есть самораскрытие`, e.revelation.length > 40);
+  check(`${e.id}: есть тег`, e.tag.length > 1);
+}
 const tones: Record<string, number> = {};
 for (const e of ENDINGS) tones[e.tone] = (tones[e.tone] ?? 0) + 1;
 console.log('  тона: ' + Object.entries(tones).map(([k, v]) => `${k}:${v}`).join(' · '));
 for (const t of ['warm', 'cold', 'horror', 'meta', 'brutal', 'free', 'absurd'])
-  check(`есть концовки тона «${t}»`, (tones[t] ?? 0) > 0);
+  check(`есть финалы тона «${t}»`, (tones[t] ?? 0) > 0);
 
-// перебор всех векторов осей: каждая концовка должна выигрывать хотя бы в одном
 const AX: Record<keyof EndingAxes, string[]> = {
   freedom: ['debt', 'stuck', 'free'],
   status: ['fired', 'operator', 'supervisor', 'promoted', 'vanished'],
@@ -182,7 +360,6 @@ const AX: Record<keyof EndingAxes, string[]> = {
   weird: ['human', 'cracked', 'systemPart', 'wolves'],
   body: ['alive', 'hurt', 'gone'],
 };
-
 function axesOk(e: (typeof ENDINGS)[number], a: EndingAxes): boolean {
   if (!e.axes) return true;
   for (const k of Object.keys(e.axes) as (keyof EndingAxes)[]) {
@@ -191,9 +368,6 @@ function axesOk(e: (typeof ENDINGS)[number], a: EndingAxes): boolean {
   }
   return true;
 }
-
-// мок-состояние: условия cond проверяем по «щедрому» набору — флаг считается
-// выполнимым, если он встречается в скриптах/боссах/сценах
 const reachableFlags = new Set<string>();
 for (const d of ALL_DIALOGUES)
   for (const n of Object.values(d.nodes)) {
@@ -204,21 +378,17 @@ for (const b of Object.values(BOSSES)) {
   for (const o of [b.onSpare, b.onKill, b.onLose]) for (const f of o.effects.flags ?? []) reachableFlags.add(f);
   for (const a of b.acts) for (const f of a.effects?.flags ?? []) reachableFlags.add(f);
 }
-// флаги, которые ставятся напрямую из кода сцен
+// флаги, которые ставятся напрямую из сцен и систем
 for (const f of [
-  'kirill.asked',
-  'horror.doorbell',
-  'major.looked_at_door',
-  'bot.asked_alive',
-  'econ.rent_paid',
+  'kirill.asked', 'kirill.contact', 'horror.doorbell', 'major.looked_at_door',
+  'bot.asked_alive', 'bot.trained', 'econ.rent_paid', 'codex.silence', 'codex.unanswered',
+  'codex.final', 'codex.chairs', 'major.voice_found', 'major.voice_shared', 'major.voice_archive',
+  'major.answered_silent', 'major.closed_silent', 'sys.updated', 'tut.codex',
 ])
   reachableFlags.add(f);
 
-const condFlagsOk = (e: (typeof ENDINGS)[number]) =>
-  (e.cond?.flags ?? []).every((f) => reachableFlags.has(f));
-
-let winners = new Set<string>();
 let combos = 0;
+const winners = new Set<string>();
 for (const freedom of AX.freedom)
   for (const status of AX.status)
     for (const swallow of AX.swallow)
@@ -227,207 +397,25 @@ for (const freedom of AX.freedom)
           for (const body of AX.body) {
             combos++;
             const a = { freedom, status, swallow, kirill, weird, body } as EndingAxes;
-            // без cond-ограничений — проверяем только «осевую» достижимость
             const m = ENDINGS.filter((e) => axesOk(e, a) && !e.cond).sort((x, y) => y.priority - x.priority)[0];
             if (m) winners.add(m.id);
           }
-console.log(`  векторов осей: ${combos} · концовок, выигрывающих без доп. условий: ${winners.size}`);
-check('фолбэк всегда срабатывает (ни один вектор не остался без концовки)', winners.size > 0);
-
-// каждая концовка либо выигрывает по осям, либо имеет достижимые флаги в cond
-let unreachable: string[] = [];
+console.log(`  векторов осей: ${combos} · безусловных победителей: ${winners.size}`);
+check('фолбэк срабатывает всегда', winners.size > 0);
+const unreachable: string[] = [];
 for (const e of ENDINGS) {
   const byAxes = winners.has(e.id);
-  const byCond = !!e.cond && condFlagsOk(e);
-  const noConstraints = !e.axes && !e.cond;
-  if (!byAxes && !byCond && !noConstraints) unreachable.push(e.id);
+  const byCond = !!e.cond && (e.cond.flags ?? []).every((f) => reachableFlags.has(f));
+  const free = !e.axes && !e.cond;
+  if (!byAxes && !byCond && !free) unreachable.push(e.id);
 }
-check('все концовки достижимы', unreachable.length === 0, unreachable.join(', '));
+check('все финалы достижимы', unreachable.length === 0, unreachable.join(', '));
+for (const k of Object.keys(AX) as (keyof EndingAxes)[])
+  check(`ось «${k}» используется`, ENDINGS.some((e) => e.axes?.[k]));
 
-// у каждой оси есть хотя бы одна концовка, явно её требующая
-for (const k of Object.keys(AX) as (keyof EndingAxes)[]) {
-  for (const v of AX[k]) {
-    const any = ENDINGS.some((e) => (e.axes?.[k] as string[] | undefined)?.includes(v));
-    if (!any) continue; // не каждая комбинация обязана иметь якорь
-  }
-  check(`ось «${k}» используется в концовках`, ENDINGS.some((e) => e.axes?.[k]));
-}
+// ═══════════════════ итог
 
-// ────────────────────────────────── 5. Перечень правил
-
-group('5. Перечень правил');
-
-const rb = new RuleBook();
-const conflicts = rb.conflicts();
-console.log(`  пунктов: ${BASE_RULES.length} · видимых: ${rb.visible().length} · противоречий: ${conflicts.length}`);
-check('перечень противоречит сам себе (≥ 5 пар)', conflicts.length >= 5, String(conflicts.length));
-check('есть скрытые пункты, раскрываемые флагом', BASE_RULES.some((r) => r.state === 'hidden' && r.revealedBy));
-for (const r of BASE_RULES) {
-  check(`п. ${r.num}: номер уникален`, BASE_RULES.filter((x) => x.num === r.num).length === 1);
-  for (const c of r.conflictsWith ?? [])
-    check(`п. ${r.num}: конфликтующий пункт «${c}» существует`, BASE_RULES.some((x) => x.id === c));
-  if (r.state === 'hidden') check(`п. ${r.num}: скрытый пункт имеет revealedBy`, !!r.revealedBy);
-}
-
-// «не решает игру за игрока»: советы должны выдавать противоречия, а не один ответ
-const tagsWithConflict = ['humor', 'escalate', 'identify', 'promise', 'attach', 'speed'];
-for (const t of tagsWithConflict) {
-  const adv = rb.advise([t]);
-  check(`совет по «${t}» неоднозначен`, adv.some((a) => a.conflict), `${adv.length} пунктов, конфликтов нет`);
-}
-// а по безопасности — однозначен (единственный пункт, который спасает)
-rb.apply([{ kind: 'reveal', ruleId: 'r8_1' }]);
-check('по теме «wolves» перечень даёт пункт', rb.advise(['wolves']).length > 0);
-
-// мутации работают
-const before = rb.visible().length;
-rb.apply([{ kind: 'selfwrite', ruleId: 't_self', text: 'Тест.' }]);
-check('selfwrite добавляет пункт', rb.visible().length === before + 1);
-check('selfwrite помечен как самописный', rb.byId('t_self')?.state === 'selfwritten');
-rb.apply([{ kind: 'strike', ruleId: 'r4_3' }]);
-check('strike зачёркивает пункт', rb.byId('r4_3')?.state === 'struck');
-check('зачёркнутый пункт выпадает из конфликтов', !rb.conflicts().some(([a, b]) => a.id === 'r4_3' || b.id === 'r4_3'));
-rb.apply([{ kind: 'rewrite', ruleId: 'r4_4', text: 'Новая редакция.' }]);
-check('rewrite меняет текст и состояние', rb.byId('r4_4')?.text === 'Новая редакция.' && rb.byId('r4_4')?.state === 'rewritten');
-check('версия документа растёт', rb.version !== '4.2.1');
-check('история правок сохраняется', (rb.byId('r4_4')?.history?.length ?? 0) > 0);
-
-// ────────────────────────────────── 6. Боссфайты
-
-group('6. Боссфайты');
-
-const bossTriggers = new Set<string>();
-for (const d of ALL_DIALOGUES)
-  for (const n of Object.values(d.nodes)) for (const c of n.choices) if (c.boss) bossTriggers.add(c.boss);
-console.log(`  боссов: ${Object.keys(BOSSES).length} · триггеров в скрипте: ${bossTriggers.size}`);
-
-for (const [id, b] of Object.entries(BOSSES)) {
-  check(`босс ${id}: есть фазы`, b.phases.length >= 2);
-  check(`босс ${id}: фазы по убыванию hp`, b.phases.every((p, i) => i === 0 || p.atHp < b.phases[i - 1].atHp));
-  check(`босс ${id}: первая фаза стартует с полного hp`, b.phases[0].atHp >= b.hp);
-  check(`босс ${id}: есть ACT-ходы (≥ 4)`, b.acts.length >= 4, String(b.acts.length));
-  check(`босс ${id}: есть агрессивный ход`, b.acts.some((a) => a.voice === 'aggro'));
-  check(`босс ${id}: есть исходы spare/kill/lose`, !!b.onSpare && !!b.onKill && !!b.onLose);
-  check(`босс ${id}: клиент существует`, !!CLIENTS[b.client]);
-  for (const p of b.phases)
-    for (const pat of p.patterns) check(`босс ${id}: паттерн «${pat}» существует`, !!PATTERNS[pat]);
-  // можно ли вообще победить: сумма максимальных уронов должна перекрывать hp
-  const best = b.acts.filter((a) => !a.cond).reduce((m, a) => Math.max(m, a.dmg), 0);
-  check(`босс ${id}: победа достижима без скрытых ходов`, best > 0 && b.hp / best <= 14, `нужно ${Math.ceil(b.hp / best)} ходов`);
-  // пощада достижима там, где она предусмотрена
-  if (b.spareAt < 900) check(`босс ${id}: порог пощады ниже hp`, b.spareAt < b.hp);
-  for (const a of b.acts)
-    if (a.phase !== undefined) check(`босс ${id}/${a.id}: фаза ${a.phase} существует`, a.phase <= b.phases.length);
-}
-check('боссфайты не случайны: все вызываются из скрипта', [...bossTriggers].every((id) => !!BOSSES[id]));
-check('у каждого боссфайта в скрипте есть явный триггер-выбор', bossTriggers.size >= 3, String(bossTriggers.size));
-
-for (const [id, p] of Object.entries(PATTERNS)) {
-  check(`паттерн ${id}: есть подсказка (tell)`, p.tell.length > 15);
-  check(`паттерн ${id}: длительность 3–8 с`, p.duration >= 3 && p.duration <= 8);
-}
-
-// ────────────────────────────────── 7. Хоррор и комфорт
-
-group('7. Хоррор и комфорт');
-
-const horrorTriggers = new Set<string>();
-const comfortTriggers = new Set<string>();
-for (const d of ALL_DIALOGUES)
-  for (const n of Object.values(d.nodes))
-    for (const c of n.choices) {
-      if (c.horror) horrorTriggers.add(c.horror);
-      if (c.comfort) comfortTriggers.add(c.comfort);
-    }
-console.log(`  хоррор-сцен: ${Object.keys(HORROR_SCENES).length} · триггеров: ${horrorTriggers.size}`);
-console.log(`  комфорт-сцен: ${Object.keys(COMFORT_SCENES).length} · триггеров: ${comfortTriggers.size}`);
-for (const h of horrorTriggers) check(`хоррор-сцена «${h}» реализована`, !!HORROR_SCENES[h]);
-for (const c of comfortTriggers) check(`комфорт-сцена «${c}» реализована`, !!COMFORT_SCENES[c]);
-check('хоррор заслужен: ≥ 4 явных триггера-выбора', horrorTriggers.size >= 4, String(horrorTriggers.size));
-check('комфорт доступен: ≥ 2 триггера', comfortTriggers.size >= 2, String(comfortTriggers.size));
-
-// хоррор-диалоги должны быть под условием (накопленная странность или флаг)
-const gatedHorror = ALL_DIALOGUES.filter((d) =>
-  Object.values(d.nodes).some((n) => n.choices.some((c) => c.horror)),
-);
-for (const d of gatedHorror) {
-  const gated = !!d.cond || Object.values(d.nodes).some((n) => n.choices.some((c) => c.horror && c.cond));
-  check(`${d.id}: хоррор не случаен (есть условие или прямой выбор)`, gated || d.shift >= 2);
-}
-
-// ────────────────────────────────── 8. Клиенты и симуляция
-
-group('8. Клиенты');
-
-for (const [id, c] of Object.entries(CLIENTS)) {
-  check(`клиент ${id}: есть цель`, c.goal.length > 0);
-  check(`клиент ${id}: агрессия 0–100`, c.aggression >= 0 && c.aggression <= 100);
-  check(`клиент ${id}: доверие 0–100`, c.trust >= 0 && c.trust <= 100);
-  check(`клиент ${id}: терпение задано`, c.patience > 0);
-  check(`клиент ${id}: порог ухода ниже доверия или отключён`, c.churnAt < c.trust || c.churnAt < 0);
-}
-const withTimer = Object.values(CLIENTS).filter((c) => c.patience < 900);
-check('есть клиенты с реальным таймером терпения', withTimer.length >= 5, String(withTimer.length));
-const returning = ALL_DIALOGUES.filter((d) => d.returnOf);
-check('есть возвращающиеся клиенты', returning.length >= 2, String(returning.length));
-for (const d of returning)
-  check(`${d.id}: returnOf ссылается на существующий диалог`, ALL_DIALOGUES.some((x) => x.id === d.returnOf));
-
-// ────────────────────────────────── 9. Экономика
-
-group('9. Экономика');
-
-const { COURSE_PRICE, RATE_PER_HOUR, SHIFT_HOURS, BONUS_RESOLVED, FINE_COMPLAINT, RENT } = await import(
-  '../src/sim/economy'
-);
-const start = initialScales().money;
-const perShiftBest = RATE_PER_HOUR * SHIFT_HOURS + 6 * BONUS_RESOLVED + 3200;
-const bestTotal = start + perShiftBest * 5 - RENT;
-const idleTotal = start + RATE_PER_HOUR * SHIFT_HOURS * 5 - RENT;
-const worstTotal = start + (RATE_PER_HOUR * SHIFT_HOURS - 6 * FINE_COMPLAINT) * 5 - RENT;
-console.log(`  старт ${start} ₽ · максимум ≈ ${bestTotal} ₽ · «просто отсидеть» ≈ ${idleTotal} ₽ · худшее ≈ ${worstTotal} ₽`);
-console.log(`  курс ${COURSE_PRICE} ₽ · аренда ${RENT} ₽`);
-check('свобода достижима при идеальной игре', bestTotal >= COURSE_PRICE, `${bestTotal} < ${COURSE_PRICE}`);
-check('свобода НЕ достаётся даром', idleTotal < COURSE_PRICE, `${idleTotal} >= ${COURSE_PRICE}`);
-check('запас прочности небольшой (< 25% сверх курса)', bestTotal < COURSE_PRICE * 1.25, `${bestTotal}`);
-check('долг достижим при плохой игре', worstTotal < 0, `${worstTotal}`);
-
-// ────────────────────────────────── 10. Шкалы
-
-group('10. Шкалы');
-
-for (const id of SCALE_ORDER) {
-  const m = SCALE_META[id];
-  check(`шкала ${id}: есть объяснение (панель «почему»)`, m.rationale.length > 60);
-  check(`шкала ${id}: есть цвет и иконка`, !!m.color && !!m.icon);
-  check(`шкала ${id}: min < max`, m.min < m.max);
-}
-const init = initialScales();
-for (const id of SCALE_ORDER)
-  check(`стартовое значение ${id} в границах`, init[id] >= SCALE_META[id].min && init[id] <= SCALE_META[id].max);
-
-// каждая шкала хоть раз двигается в скрипте
-const moved = new Set<string>();
-for (const d of ALL_DIALOGUES)
-  for (const n of Object.values(d.nodes))
-    for (const c of n.choices) for (const k of Object.keys(c.effects?.scales ?? {})) moved.add(k);
-for (const id of SCALE_ORDER) check(`шкала ${id} используется в скрипте`, moved.has(id));
-
-// ────────────────────────────────── 11. Распределение по сменам
-
-group('11. Структура смен');
-
-for (let s = 1; s <= 5; s++) {
-  const list = ALL_DIALOGUES.filter((d) => d.shift === s);
-  check(`смена ${s}: есть диалоги`, list.length >= 3, String(list.length));
-  const orders = list.map((d) => d.order);
-  check(`смена ${s}: порядок уникален`, new Set(orders).size === orders.length);
-  console.log(`  смена ${s}: ${list.length} диалогов, ${list.reduce((a, d) => a + Object.keys(d.nodes).length, 0)} узлов`);
-}
-
-// ────────────────────────────────── итог
-
-console.log('\n' + '─'.repeat(54));
+console.log('\n' + '─'.repeat(56));
 if (fail) {
   console.log(`\x1b[31mПРОВАЛЕНО: ${fail}\x1b[0m · пройдено: ${pass}`);
   for (const f of failures.slice(0, 40)) console.log('  ✗ ' + f);

@@ -1,30 +1,27 @@
-import type { ChatView, Msg } from '../ui/chat';
 import type { Choice } from '../narrative/types';
 
 /**
- * Контракт между режиссёром (main.ts) и сценами (horror/, comfort/).
- * Сцены не знают о UI — они знают только про этот интерфейс.
+ * Контракт между режиссёром и сценами (horror/, comfort/).
+ * Сцены не знают ни про DOM, ни про терминал — только про этот интерфейс.
  */
 export interface SceneApi {
-  chat: ChatView;
-  /** реплика от персонажа; возвращает id сообщения */
-  say(peer: string, text: string, opts?: Partial<Msg> & { typing?: number }): Promise<string>;
-  /** реплика Алёны */
-  me(text: string, opts?: Partial<Msg>): Promise<string>;
-  /** сервисная строка по центру */
+  /** реплика персонажа */
+  say(peer: string, text: string): Promise<string>;
+  /** реплика Алёны (печатается с клавиатурным звуком) */
+  me(text: string): Promise<string>;
+  /** системная строка в ленте */
   service(text: string): void;
+  /** системная строка с тоном */
+  note(text: string, tone?: 'good' | 'bad' | 'weird'): void;
   wait(ms: number): Promise<void>;
-  /** показать выбор и дождаться ответа */
   choose(choices: Choice[]): Promise<Choice>;
-  /** короткое системное уведомление */
   toast(text: string, icon?: string, kind?: string): void;
-  /** сменить подзаголовок в шапке */
-  presence(text: string, kind?: 'online' | 'typing' | 'plain'): void;
-  /** закрепить сообщение */
-  pin(title: string, text: string, emoji?: string): void;
-  unpin(): void;
-  /** добавить/снять «кота» на экране */
+  /** подзаголовок шапки диалога */
+  presence(text: string, live?: boolean): void;
+  /** кот на столе */
   cat(on: boolean): void;
+  /** заменить последнюю строку — «сообщение удалено» и прочие приёмы */
+  replaceLast(text: string): void;
 }
 
 export type Scene = (api: SceneApi) => Promise<void>;

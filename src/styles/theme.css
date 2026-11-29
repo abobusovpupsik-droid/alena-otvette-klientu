@@ -1,139 +1,57 @@
-/* ───────────────────────────────────────────────────────────────
-   Токены темы.
-   Значения «night-swallow» сняты пипеткой со скриншотов пользователя
-   (uploads/IMG_5747..5750.png), см. REFERENCES.md §8.5.
-   Тема «classic» — официальная тёмная палитра Telegram.
-   ─────────────────────────────────────────────────────────────── */
+/* ═══════════════════════════════════════════════════════════════
+   «Алёна, ответьте клиенту» — оформление рабочего места.
+
+   Направление: Hotline Miami (ядовитый неон на почти-чёрном,
+   хроматическая аберрация, VHS-деградация, резкие вспышки палитры)
+   + мёртвый офис 2026 года, собранный из железа 2006-го.
+
+   Главный визуальный приём — контраст двух экранов:
+   ЛЕВЫЙ — неоновый терминал оператора,
+   ПРАВЫЙ — отсканированный бумажный документ цвета старой бумаги.
+   ═══════════════════════════════════════════════════════════════ */
 
 :root {
-  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Inter',
-    'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  /* ── палитра */
+  --void: #06030b;
+  --room: #0b0613;
+  --desk: #140a1e;
+  --panel: #190e26;
+  --panel-2: #22132f;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
 
-  --bubble-radius: 18px;
-  --bubble-near: 7px;
-  --tail-w: 9px;
+  --magenta: #ff2d78;
+  --cyan: #19e3ff;
+  --acid: #c9ff2e;
+  --amber: #ffb02e;
+  --violet: #9d5cff;
+  --blood: #ff3b30;
+  --mint: #3ddc97;
 
-  --msg-size: calc(16px * var(--font-scale, 1));
-  --meta-size: calc(12px * var(--font-scale, 1));
-  --name-size: calc(14.5px * var(--font-scale, 1));
+  --ink: #ece6f5;
+  --ink-2: #a79bc0;
+  --ink-3: #6d6184;
 
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* ── бумага правого монитора */
+  --paper: #efe6d2;
+  --paper-2: #e4d9c0;
+  --paper-ink: #1a1510;
+  --paper-ink-2: #5b5244;
+  --paper-red: #a8201a;
+  --paper-blue: #2b4a8b;
+  --paper-edge: #cbbe9f;
 
-  --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
-  --dur: 180ms;
-}
+  /* ── шрифты */
+  --f-display: 'Oswald', 'Arial Narrow', 'Haettenschweiler', Impact, sans-serif;
+  --f-ui: ui-sans-serif, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --f-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
+  --f-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Times New Roman', Georgia, serif;
 
-/* ── тема «Ночная Ласточка» (скриншот пользователя) ───────────── */
-[data-theme='night-swallow'] {
-  --wallpaper: #040904;
-  --wallpaper-ink: #0c2a07;
-  --wallpaper-ink2: #16360d;
+  --r: 3px;
+  --ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --ease-snap: cubic-bezier(0.16, 1.4, 0.3, 1);
 
-  --bubble-in: rgba(17, 43, 20, 0.92);
-  --bubble-in-solid: #112b14;
-  --bubble-in-hi: #2d402a;
-  --bubble-out: #458428;
-  --bubble-out-hi: #56a033;
-  --bubble-out-text: #ffffff;
-
-  --btn-inline: #55b14a;
-  --btn-inline-press: #468f3d;
-
-  --float: rgba(46, 50, 41, 0.78);
-  --float-solid: #2e3229;
-  --float-border: rgba(255, 255, 255, 0.06);
-
-  --composer: #242424;
-  --composer-text: #ffffff;
-  --composer-hint: #8d8d8d;
-
-  --accent: #55b14a;
-  --accent-soft: rgba(85, 177, 74, 0.18);
-  --link: #6fd26a;
-
-  --text: #ffffff;
-  --text-2: #9aa894;
-  --text-3: #6b7566;
-  --meta-in: #7e9a74;
-  --meta-out: rgba(255, 255, 255, 0.72);
-  --check: #d9ffcf;
-
-  --badge-admin: #49a355;
-  --online: #4dcd5e;
-  --danger: #e0574a;
-  --warn: #e0b24a;
-
-  --list-bg: #0c0f0b;
-  --list-row: transparent;
-  --list-sep: rgba(255, 255, 255, 0.07);
-  --panel: #14180f;
-  --panel-2: #1b2016;
-  --panel-sep: rgba(255, 255, 255, 0.08);
-
-  --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.55);
-}
-
-/* ── классическая тёмная тема Telegram ────────────────────────── */
-[data-theme='classic'] {
-  --wallpaper: #0e1621;
-  --wallpaper-ink: #16263a;
-  --wallpaper-ink2: #1d3047;
-
-  --bubble-in: rgba(24, 37, 51, 0.95);
-  --bubble-in-solid: #182533;
-  --bubble-in-hi: #253851;
-  --bubble-out: #2b5278;
-  --bubble-out-hi: #3a6b9c;
-  --bubble-out-text: #ffffff;
-
-  --btn-inline: #2aabee;
-  --btn-inline-press: #1c8db8;
-
-  --float: rgba(23, 33, 43, 0.82);
-  --float-solid: #17212b;
-  --float-border: rgba(255, 255, 255, 0.06);
-
-  --composer: #17212b;
-  --composer-text: #ffffff;
-  --composer-hint: #7f8b99;
-
-  --accent: #2aabee;
-  --accent-soft: rgba(42, 171, 238, 0.18);
-  --link: #62a8ea;
-
-  --text: #ffffff;
-  --text-2: #7f8b99;
-  --text-3: #5a6670;
-  --meta-in: #7f8b99;
-  --meta-out: rgba(255, 255, 255, 0.72);
-  --check: #cfe8ff;
-
-  --badge-admin: #4dcd5e;
-  --online: #4dcd5e;
-  --danger: #e53935;
-  --warn: #e0b24a;
-
-  --list-bg: #17212b;
-  --list-row: transparent;
-  --list-sep: rgba(255, 255, 255, 0.07);
-  --panel: #17212b;
-  --panel-2: #1e2c3a;
-  --panel-sep: rgba(255, 255, 255, 0.08);
-
-  --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.5);
-}
-
-/* Палитра цветов имён отправителей — как 7 цветов Telegram */
-:root {
-  --peer-0: #e8806f; /* лососевый */
-  --peer-1: #62a8ea; /* синий */
-  --peer-2: #d67721; /* оранжевый (снят со скриншота) */
-  --peer-3: #7bc862; /* зелёный */
-  --peer-4: #b86fdb; /* фиолетовый */
-  --peer-5: #e8718a; /* розовый */
-  --peer-6: #51bfd0; /* бирюзовый */
+  --scale: 1;
 }
 
 * {
@@ -148,91 +66,371 @@ body {
   height: 100%;
   overflow: hidden;
   background: #000;
-  font-family: var(--font-ui);
-  color: var(--text);
+  color: var(--ink);
+  font-family: var(--f-ui);
   font-size: 16px;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 #app {
-  height: 100dvh;
-  width: 100vw;
-  overflow: hidden;
   position: relative;
-  background: var(--wallpaper);
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--void);
 }
 
 button {
-  font-family: inherit;
-  font-size: inherit;
+  font: inherit;
   color: inherit;
-  border: none;
+  border: 0;
   background: none;
-  cursor: pointer;
   padding: 0;
+  cursor: pointer;
+}
+input,
+textarea {
+  font: inherit;
+  color: inherit;
 }
 
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 4px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(0, 0, 0, 0.35);
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--magenta), var(--violet));
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--magenta);
+  background-clip: padding-box;
+}
+::selection {
+  background: var(--magenta);
+  color: #fff;
 }
 
-/* ── Обои: дудл-паттерн, перерисован по мотивам скриншота ───────
-   Один SVG, повторяемый tile'ом; «чернила» — токен темы. */
-.wallpaper {
+/* ═════════════════════════ комната ═════════════════════════ */
+
+.room {
   position: absolute;
   inset: 0;
-  background-color: var(--wallpaper);
-  background-image: var(--doodle-url);
-  background-size: 310px 310px;
-  opacity: 1;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  background:
+    radial-gradient(130% 95% at 50% -10%, #241036 0%, #0d0616 45%, var(--void) 100%);
+  overflow: hidden;
+}
+
+/* неоновая вывеска за окном — единственный источник цвета в комнате */
+.room::before {
+  content: '';
+  position: absolute;
+  inset: -20%;
   pointer-events: none;
+  background:
+    radial-gradient(42% 32% at 12% 8%, rgba(255, 45, 120, 0.3), transparent 70%),
+    radial-gradient(38% 30% at 88% 14%, rgba(25, 227, 255, 0.22), transparent 70%),
+    radial-gradient(60% 40% at 50% 112%, rgba(157, 92, 255, 0.18), transparent 70%);
+  animation: neonBreath 11s ease-in-out infinite;
   z-index: 0;
 }
-.wallpaper::after {
-  /* лёгкая виньетка, чтобы пузыри читались */
+@keyframes neonBreath {
+  0%, 100% { opacity: 0.85; }
+  45% { opacity: 1; }
+  70% { opacity: 0.7; }
+}
+
+/* пыль в луче */
+.room::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(130% 90% at 50% 10%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.5;
+  background-image: var(--grain-url);
+  background-size: 180px 180px;
+  mix-blend-mode: overlay;
 }
 
-/* ── утилиты ──────────────────────────────────────────────────── */
-.floating {
-  background: var(--float);
-  backdrop-filter: saturate(160%) blur(22px);
-  -webkit-backdrop-filter: saturate(160%) blur(22px);
-  border: 1px solid var(--float-border);
-  box-shadow: var(--shadow-float);
+.desk {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: clamp(10px, 1.4vw, 24px);
+  padding: clamp(10px, 1.6vh, 22px) clamp(12px, 1.8vw, 30px) 0;
+  min-height: 0;
+  align-items: stretch;
 }
-.pill {
-  border-radius: 999px;
+
+/* столешница снизу */
+.deskplate {
+  position: relative;
+  z-index: 2;
+  height: clamp(58px, 9vh, 104px);
+  background:
+    linear-gradient(180deg, #2a1b38 0%, #1a1024 28%, #120a1a 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 14px 30px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.6vw, 26px);
+  padding: 0 clamp(14px, 2.2vw, 34px);
+  overflow: hidden;
 }
-.ellipsis {
+.deskplate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    94deg,
+    rgba(255, 255, 255, 0.022) 0 2px,
+    transparent 2px 7px
+  );
+  pointer-events: none;
+}
+
+/* ═════════════════════════ корпус монитора ═════════════════════════ */
+
+.monitor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 10px 10px 6px 6px;
+  padding: clamp(8px, 0.9vw, 14px);
+  background: linear-gradient(170deg, #3a3140 0%, #241d2c 40%, #171221 100%);
+  box-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.07) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.5) inset,
+    0 24px 58px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(0, 0, 0, 0.7);
+}
+.monitor::after {
+  /* шильдик */
+  content: attr(data-label);
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+  font-family: var(--f-mono);
+  font-size: 8.5px;
+  letter-spacing: 2.4px;
+  color: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.monitor > .bezel {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #000;
+  box-shadow:
+    0 0 0 2px #0a0710,
+    0 0 42px rgba(0, 0, 0, 0.85) inset;
+}
+/* индикатор питания */
+.monitor .led {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 7px var(--mint);
+  animation: ledPulse 3.4s ease-in-out infinite;
+}
+@keyframes ledPulse {
+  50% { opacity: 0.45; }
+}
+
+/* стекло: блик + искривление + виньетка */
+.glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  border-radius: 5px;
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.07) 0%, transparent 32%),
+    radial-gradient(130% 120% at 50% 50%, transparent 56%, rgba(0, 0, 0, 0.62) 100%);
+}
+/* строчная развёртка */
+.scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 39;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0 1px,
+    rgba(0, 0, 0, 0.22) 1px 2px
+  );
+  opacity: 0.55;
+}
+/* бегущая полоса кадровой синхронизации */
+.rollbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22%;
+  z-index: 38;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(255, 255, 255, 0.032) 42%,
+    rgba(255, 255, 255, 0.055) 52%,
+    transparent
+  );
+  animation: roll 9s linear infinite;
+}
+@keyframes roll {
+  from { top: -24%; }
+  to { top: 102%; }
+}
+
+[data-crt='off'] .scan,
+[data-crt='off'] .rollbar,
+[data-crt='off'] .room::after {
+  display: none;
+}
+[data-crt='off'] .glass {
+  background: radial-gradient(130% 120% at 50% 50%, transparent 72%, rgba(0, 0, 0, 0.4) 100%);
+}
+
+/* ═════════════════════════ утилиты ═════════════════════════ */
+
+.hidden {
+  display: none !important;
+}
+.ellip {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hidden {
-  display: none !important;
+.mono {
+  font-family: var(--f-mono);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+/* неоновая надпись */
+.neon {
+  color: var(--magenta);
+  text-shadow:
+    0 0 2px rgba(255, 45, 120, 0.9),
+    0 0 14px rgba(255, 45, 120, 0.55),
+    0 0 34px rgba(255, 45, 120, 0.25);
 }
+.neon-c {
+  color: var(--cyan);
+  text-shadow: 0 0 2px rgba(25, 227, 255, 0.9), 0 0 14px rgba(25, 227, 255, 0.45);
+}
+
+/* хроматическая аберрация для заголовков */
+.chroma {
+  position: relative;
+}
+.chroma::before,
+.chroma::after {
+  content: attr(data-t);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.chroma::before {
+  color: #ff0040;
+  transform: translate(-1.4px, 0);
+  mix-blend-mode: screen;
+  opacity: 0.75;
+}
+.chroma::after {
+  color: #00e0ff;
+  transform: translate(1.4px, 0);
+  mix-blend-mode: screen;
+  opacity: 0.75;
+}
+
+/* вспышка палитры на сюжетных ударах */
+.flash-mag {
+  animation: flashMag 420ms steps(2) 1;
+}
+@keyframes flashMag {
+  0%, 100% { filter: none; }
+  25% { filter: hue-rotate(-28deg) saturate(2.4) brightness(1.3); }
+  60% { filter: hue-rotate(16deg) saturate(1.7); }
+}
+[data-photosensitive='1'] .flash-mag,
 [data-photosensitive='1'] .glitch-strong,
 [data-photosensitive='1'] .scare-flash {
   animation: none !important;
   filter: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ═════════════════════════ адаптив ═════════════════════════ */
+
+/* Игра десктопная. На узких экранах мониторы встают друг под друга,
+   и правый сворачивается в «вкладку», чтобы не ломать чтение. */
+@media (max-width: 1080px) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .monitor.codex-monitor {
+    max-height: 42vh;
+  }
+}
+@media (max-width: 760px) {
+  .narrow-warning {
+    display: flex !important;
+  }
+}
+.narrow-warning {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 400;
+  background: var(--void);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 34px;
+  text-align: center;
+}
+.narrow-warning h2 {
+  font-family: var(--f-display);
+  font-size: 30px;
+  letter-spacing: 1px;
+  margin: 0;
+  text-transform: uppercase;
+}
+.narrow-warning p {
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.6;
+  max-width: 430px;
+  margin: 0;
 }

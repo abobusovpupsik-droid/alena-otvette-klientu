@@ -390,13 +390,13 @@ export const SHIFT3: Dialogue[] = [
           { text: 'Алёна, добрый. Зайди в личку на пару минут.', typing: 1100 },
           { text: 'Я по цифрам. Ничего личного.', delay: 800 },
           { text: 'Эскалаций {esc}. FCR ниже плана. Жалоб {complaints}.', delay: 900, typing: 1400 },
-          { text: 'Давай разберём по пунктам. У меня есть перечень.', delay: 900, typing: 1200, reactions: [{ emoji: '📕', count: 1 }] },
+          { text: 'Давай разберём по пунктам. У меня есть свод.', delay: 900, typing: 1200, reactions: [{ emoji: '📕', count: 1 }] },
         ],
         choices: [
           {
             id: 'ru_stand',
             voice: 'protocol',
-            text: 'Давай по пунктам. У меня тоже есть перечень.',
+            text: 'Давай по пунктам. У меня тоже есть свод.',
             hint: 'принять разбор',
             effects: { scales: { stress: 7, relTeam: 2 }, flags: ['med.ruslan_fight'] },
             why: 'Разбор по пунктам — это и есть боссфайт. Его оружие — регламент; твоё — тот же регламент, прочитанный внимательнее.',
@@ -413,7 +413,7 @@ export const SHIFT3: Dialogue[] = [
           {
             id: 'ru_aggro',
             voice: 'aggro',
-            text: 'План по FCR 86% при норме отрасли 70–79%. Ты сам в это веришь?',
+            text: 'План по решению с первого контакта — восемьдесят шесть. По отрасли — семьдесят. Ты сам в это веришь?',
             effects: { scales: { stress: 10, relTeam: -8, suspicion: 12, kpi: -4 }, flags: ['med.ruslan_fight', 'med.ruslan_angry'] },
             why: 'Цифра верная — бенчмарк отрасли действительно 70–79%. Боссфайт начнётся со второй фазы: Руслан сразу сломает кнопку «Эскалация».',
             boss: 'ruslan',

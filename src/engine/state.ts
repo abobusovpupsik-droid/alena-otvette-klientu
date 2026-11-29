@@ -20,10 +20,10 @@ export interface Settings {
   reduceScares: boolean;
   photosensitive: boolean;
   profanity: boolean;
-  theme: 'night-swallow' | 'classic';
   fontScale: number;
-  showWhyPanel: boolean;
   fastText: boolean;
+  /** эффект ЭЛТ: развёртка, блик, зерно */
+  crt: boolean;
 }
 
 export function defaultSettings(): Settings {
@@ -34,10 +34,9 @@ export function defaultSettings(): Settings {
     reduceScares: false,
     photosensitive: false,
     profanity: true,
-    theme: 'night-swallow',
     fontScale: 1,
-    showWhyPanel: true,
     fastText: false,
+    crt: true,
   };
 }
 

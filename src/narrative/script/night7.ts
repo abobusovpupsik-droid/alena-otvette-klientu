@@ -1,7 +1,7 @@
 import type { Dialogue } from '../types';
 
 /**
- * СМЕНА 5 — «Ночь инвентаризации».
+ * НОЧЬ 7 — «Инвентаризация».
  *
  * Структурный приём взят у «Зайчика»: в конце предпоследнего акта герой
  * в любом случае оказывается в безвыходной ситуации (REFERENCES.md §1.3).
@@ -14,7 +14,7 @@ export const SHIFT5: Dialogue[] = [
   {
     id: 'd5_audit',
     client: 'ruslan',
-    shift: 5,
+    shift: 7,
     order: 1,
     topic: 'Служебная проверка',
     entry: 'a',
@@ -157,7 +157,7 @@ export const SHIFT5: Dialogue[] = [
   {
     id: 'd5_swallow',
     client: 'swallow',
-    shift: 5,
+    shift: 7,
     order: 2,
     topic: 'Ласточка · заявка 4471',
     entry: 'a',
@@ -342,7 +342,7 @@ export const SHIFT5: Dialogue[] = [
   {
     id: 'd5_final',
     client: 'swallow',
-    shift: 5,
+    shift: 7,
     order: 9,
     topic: '05:51',
     entry: 'a',

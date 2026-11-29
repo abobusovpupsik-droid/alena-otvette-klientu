@@ -1,405 +1,471 @@
 /**
- * Режиссёр: игровой цикл смены.
+ * Режиссёр ночи.
  *
- * Петля (из §3 REFERENCES): сообщение клиента → давление таймера →
- * 4–6 реплик разных голосов → немедленная реакция → дельты шкал («почему») →
- * отложенный флаг → эхо в следующей смене.
+ * Петля: очередь обращений → игрок выбирает, кого взять (триаж) →
+ * диалог без меток и подсказок → набор ответа с клавиатурным звуком →
+ * последствия молча уходят в показатели → разбор только в конце ночи.
+ *
+ * Поверх петли работает переменное подкрепление: всплывающие окна,
+ * редкие клиенты, реплики Ласточки, сбои питания, кот. Нельзя предсказать,
+ * что случится в ближайшие две минуты, — на этом держится «ещё одна ночь».
  */
-import { ChatView, mid, type Msg, type Peer } from '../ui/chat';
-import { Header, PinnedBar } from '../ui/header';
-import { Composer, availableChoices } from '../ui/composer';
-import { ChatList, type ChatRow } from '../ui/chatlist';
-import { Hud } from '../ui/hud';
-import { el, hhmm, sleep } from '../ui/dom';
+import { Terminal, lid, type QueueRow } from '../ui/terminal';
+import { CodexView } from '../ui/codexview';
+import { WindowManager, pickWindow } from '../ui/windows';
+import { el, sleep } from '../ui/dom';
 import { bus, EV } from './bus';
 import { store } from './state';
-import { sfx, setDread, startHum } from './audio';
+import {
+  duck,
+  setDread,
+  sfx,
+  startRoomTone,
+  startTrack,
+} from './audio';
 import { saveGame, recordRun } from './save';
-import { rulebook } from '../narrative/rules';
-import { CLIENTS, TEAM } from '../data/clients';
-import { ALL_DIALOGUES, dialoguesForShift } from '../narrative/script';
+import { codex } from '../narrative/codex';
+import { CLIENTS } from '../data/clients';
+import { dialoguesForNight } from '../narrative/script';
 import { resolveEnding, buildEpilogue } from '../narrative/endings';
-import { PatienceTimer, recordOutcome, spawnClient, reactToChoice, type LiveClient } from '../sim/client';
+import { generateTicket, ticketsForNight, type GenOption, type GenTicket } from '../sim/generator';
 import { applyShiftPay, maybeChargeRent } from '../sim/economy';
+import { recordOutcome } from '../sim/client';
 import { BossFight } from '../bosses/boss';
 import { BOSSES } from '../bosses/defs';
 import { HORROR_SCENES } from '../horror/triggers';
 import { COMFORT_SCENES } from '../comfort/scenes';
 import { syncWeirdClass } from '../horror/glitch';
-import { openShiftReport, showEnding, openGallery, openKpi, openRules, openWhy, openSettings } from '../ui/panels';
+import { showNightReport, showEnding, openDossier, openGallery } from '../ui/panels';
 import { show as toast } from '../ui/toast';
-import type { Choice, Dialogue, IncomingSpec, Node, ClientOutcome } from '../narrative/types';
+import type { Choice, ClientOutcome, Dialogue, IncomingSpec, Node } from '../narrative/types';
 import type { SceneApi } from './scene';
 
-const SHIFT_TITLES = [
+export const NIGHT_TITLES = [
   '',
-  'Ночь первая. Регламент',
-  'Ночь вторая. KPI',
-  'Ночь третья. Кирилл',
-  'Ночь четвёртая. Волки',
-  'Ночь инвентаризации',
+  'Ночь первая. Свод',
+  'Ночь вторая. Показатели',
+  'Ночь третья. Место семь',
+  'Ночь четвёртая. Периметр',
+  'Ночь пятая. Молчание',
+  'Ночь шестая. Те, кто не отвечает',
+  'Ночь седьмая. Инвентаризация',
 ];
+export const TOTAL_NIGHTS = 7;
+
+type Entry =
+  | { kind: 'story'; d: Dialogue }
+  | { kind: 'gen'; t: GenTicket };
+
+interface Slot {
+  id: string;
+  entry: Entry;
+  name: string;
+  topic: string;
+  patienceTotal: number;
+  patienceLeft: number;
+  done: boolean;
+  tag?: { text: string; cls?: 'hot' | 'vip' | 'sys' };
+}
 
 export class Director {
-  frame: HTMLElement;
-  private chat = new ChatView();
-  private hud = new Hud();
-  private header: Header;
-  private pinned = new PinnedBar();
-  private composer: Composer;
-  private list: ChatList;
-  private chatScreen: HTMLElement;
-  private timer = new PatienceTimer();
-  private live: LiveClient | null = null;
-  private clockTick: number | null = null;
-  private done = new Set<string>();
+  term = new Terminal();
+  codexView = new CodexView();
+  wm: WindowManager;
+
+  private slots: Slot[] = [];
+  private active: Slot | null = null;
+  private busy = false;
+  private raf: number | null = null;
+  private lastT = 0;
+  private clockTimer: number | null = null;
+  private winTimer: number | null = null;
   private catEl: HTMLElement | null = null;
-  private currentDialogue: Dialogue | null = null;
+  private root: HTMLElement;
+  private nightOver = false;
 
-  constructor(frame: HTMLElement) {
-    this.frame = frame;
-
-    this.header = new Header({
-      title: 'Чиж',
-      subtitle: '',
-      avatar: { initials: 'ЛА', hue: 4, emoji: '🐦' },
-      unreadTotal: 0,
-      onBack: () => this.showList(),
-      onAvatar: () => openKpi(),
-    });
-
-    this.composer = new Composer({
-      onMenu: () => openRules(),
-      onAttach: () => toast({ text: 'Вложения отключены политикой безопасности (п. 7.3)', icon: '📎' }),
-      onMic: () => toast({ text: 'Голосовые операторам запрещены. П. 4.1 — только текст.', icon: '🎙' }),
-      onCommands: () => openKpi(),
-    });
-
-    this.chatScreen = el('div', 'screen');
-    this.chatScreen.append(this.header.root, this.pinned.root, this.chat.root, this.hud.root, this.composer.root);
-
-    this.list = new ChatList({
-      onContacts: () => openWhy(),
-      onSettings: () => openSettings(),
-    });
-
-    this.registerPeers();
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.wm = new WindowManager(() => store.s.rng.next());
+    bus.on('win:more', () => this.popup());
+    bus.on('win:quiz', () => this.quizResult());
+    bus.on('ui:dossier', () => openDossier());
+    bus.on(EV.toast, () => void 0);
   }
 
-  private registerPeers(): void {
-    const peers: Peer[] = [{ id: 'me', name: 'Алёна', initials: 'АЛ', hue: 6, emoji: '🌙', isSelf: true }];
-    for (const c of Object.values(CLIENTS)) {
-      peers.push({
-        id: c.id,
-        name: c.name,
-        initials: c.avatar.initials,
-        hue: c.avatar.hue,
-        emoji: c.avatar.emoji,
-        isBot: c.presence === 'бот',
-      });
-    }
-    for (const t of TEAM) {
-      peers.push({ id: t.id, name: t.name, initials: t.initials, hue: t.hue, emoji: t.emoji, badge: t.badge });
-    }
-    peers.push({ id: 'system', name: 'Ласточка Телеком', initials: 'ЛТ', hue: 2, emoji: '📡' });
-    this.chat.setPeers(peers);
-  }
+  // ═══════════════════════════ ночь
 
-  // ───────────────────────────────── экраны
-
-  mount(): void {
-    this.frame.appendChild(this.list.root);
-    this.frame.appendChild(this.chatScreen);
-    this.chatScreen.classList.add('hidden');
-  }
-
-  private showList(): void {
-    this.timer.stop();
-    this.chatScreen.classList.add('hidden');
-    this.list.root.classList.remove('hidden');
-    store.s.activeChat = 'list';
-    this.refreshList();
-    void saveGame();
-  }
-
-  private showChat(): void {
-    this.list.root.classList.add('hidden');
-    this.chatScreen.classList.remove('hidden');
-  }
-
-  // ───────────────────────────────── смена
-
-  async startShift(n: number): Promise<void> {
+  async startNight(n: number): Promise<void> {
     store.s.shift = n;
     store.s.clockMin = 0;
     store.curStat();
     store.s.horrorBudget = Math.max(0, store.s.horrorBudget - 1);
-    this.done.clear();
+    this.nightOver = false;
+    this.slots = [];
+    this.active = null;
     syncWeirdClass();
+    startRoomTone();
+    startTrack();
     bus.emit(EV.shiftStarted, n);
-    startHum();
+
+    // ── собираем очередь: сюжетные обращения + процедурные
+    const story = dialoguesForNight(n).filter((d) => store.test(d.cond));
+    const genCount = ticketsForNight(n);
+    const gens: GenTicket[] = [];
+    for (let i = 0; i < genCount; i++) gens.push(generateTicket(store.s.rng, n, i));
+
+    const entries: Entry[] = [
+      ...story.map((d) => ({ kind: 'story' as const, d })),
+      ...gens.map((t) => ({ kind: 'gen' as const, t })),
+    ];
+    // сюжетные якоря расставлены по порядку, процедурные перемешаны между ними
+    const mixed: Entry[] = [];
+    const genQ = store.s.rng.shuffle(gens.map((t) => ({ kind: 'gen' as const, t })));
+    const storyQ = story.sort((a, b) => a.order - b.order).map((d) => ({ kind: 'story' as const, d }));
+    const per = Math.max(1, Math.floor(genQ.length / Math.max(1, storyQ.length)));
+    let gi = 0;
+    for (const s of storyQ) {
+      for (let k = 0; k < per && gi < genQ.length; k++) mixed.push(genQ[gi++]);
+      mixed.push(s);
+    }
+    while (gi < genQ.length) mixed.push(genQ[gi++]);
+    void entries;
+
+    for (const e of mixed) this.slots.push(this.toSlot(e));
+
+    this.term.clearLog();
+    this.term.setHeader({ name: 'ОЧЕРЕДЬ', sub: 'выберите обращение', id: `смена ${n}/${TOTAL_NIGHTS}` });
+    this.term.add({
+      id: lid(),
+      who: 'sys',
+      name: '',
+      kind: 'beat',
+      time: 0,
+      text: `${NIGHT_TITLES[n]} · 23:00 · в очереди ${this.slots.length}`,
+    });
+    this.term.add({
+      id: lid(),
+      who: 'sys',
+      name: '',
+      kind: 'sys',
+      time: 0,
+      text:
+        n === 1
+          ? 'Берите обращения в любом порядке. Чем дольше человек ждёт, тем меньше у вас шансов.'
+          : 'Очередь открыта.',
+    });
+    this.term.message('Выберите обращение в очереди слева.');
+    this.renderQueue();
     this.startClock();
+    this.scheduleWindow(n === 1 ? 52000 : 24000);
+    this.loop();
+    void saveGame();
 
-    toast({ text: `Смена ${n}. ${SHIFT_TITLES[n]}`, icon: '🌙', ms: 4200 });
-    this.showList();
-
-    // «эхо» прошлых прохождений
-    if (store.s.runs.length && n === 1 && store.s.ngPlus > 0) {
-      store.add('weird', 4);
+    if (n === 1 && !store.has('tut.codex')) {
+      await sleep(2600);
+      toast({ text: 'Справа — Свод правил. Он понадобится. В нём есть таблицы.', icon: '§', kind: 'rule', ms: 7000 });
+      store.flag('tut.codex');
     }
   }
+
+  private toSlot(e: Entry): Slot {
+    if (e.kind === 'story') {
+      const p = CLIENTS[e.d.client];
+      const base = p.patience >= 900 ? 0 : p.patience;
+      return {
+        id: e.d.id,
+        entry: e,
+        name: p.name,
+        topic: e.d.topic || 'без темы',
+        patienceTotal: base,
+        patienceLeft: base,
+        done: false,
+        tag: p.id === 'swallow' ? { text: 'БОТ', cls: 'sys' } : base === 0 ? undefined : { text: 'ДЕЛО', cls: 'vip' },
+      };
+    }
+    const t = e.t;
+    return {
+      id: t.id,
+      entry: e,
+      name: t.name,
+      topic: t.topic,
+      patienceTotal: t.patience,
+      patienceLeft: t.patience,
+      done: false,
+      tag: t.tag,
+    };
+  }
+
+  private renderQueue(): void {
+    const rows: QueueRow[] = this.slots.map((s, i) => ({
+      id: s.id,
+      n: `#${String(8800 + i * 7 + store.s.shift).padStart(4, '0')}`,
+      name: s.name,
+      topic: s.topic,
+      wait: s.patienceTotal > 0 ? s.patienceLeft / s.patienceTotal : 1,
+      tag: s.tag,
+      done: s.done,
+      active: this.active?.id === s.id,
+      onOpen: () => void this.open(s),
+    }));
+    this.term.renderQueue(rows);
+  }
+
+  // ═══════════════════════════ часы и таймеры
 
   private startClock(): void {
-    if (this.clockTick !== null) clearInterval(this.clockTick);
-    this.clockTick = window.setInterval(() => {
+    if (this.clockTimer !== null) clearInterval(this.clockTimer);
+    this.clockTimer = window.setInterval(() => {
       store.s.clockMin = Math.min(480, store.s.clockMin + 1);
+      this.term.setClock(store.s.clockMin);
       setDread(Math.min(1, store.get('weird') / 100));
-    }, 2600);
+    }, 2200);
   }
 
-  /** Диалоги текущей смены, которые ещё не пройдены и проходят по условиям. */
-  private queue(): Dialogue[] {
-    return dialoguesForShift(store.s.shift)
-      .filter((d) => !this.done.has(d.id) && store.test(d.cond))
-      .sort((a, b) => a.order - b.order);
-  }
+  private loop = (): void => {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - (this.lastT || now)) / 1000);
+    this.lastT = now;
 
-  private refreshList(): void {
-    const q = this.queue();
-    const rows: ChatRow[] = [];
-
-    // эхо из прошлого прохождения
-    if (store.s.ngPlus > 0 && store.s.shift >= 2 && !this.done.has('echo')) {
-      const last = store.s.runs[0];
-      rows.push({
-        id: 'echo',
-        name: 'Алёна',
-        avatar: { initials: 'АЛ', hue: 6, emoji: '🕯' },
-        time: '04:04',
-        preview: last ? `…${last.endingTitle.toLowerCase()}` : 'сообщение',
-        unread: 1,
-        pinned: true,
-        onOpen: () => void this.runEcho(),
-      });
-    }
-
-    for (const d of q) {
-      const c = CLIENTS[d.client];
-      const prev = store.s.outcomes[d.client];
-      rows.push({
-        id: d.id,
-        name: c.name,
-        avatar: c.avatar,
-        time: hhmm(store.s.clockMin + d.order * 3),
-        sender: d.returnOf ? 'повторное обращение' : undefined,
-        preview: d.topic || 'без темы',
-        previewIcon: c.presence === 'бот' ? '🤖' : prev === 'complaint' ? '⚠️' : undefined,
-        unread: 1 + (d.order % 3),
-        online: c.presence === 'в сети' || c.presence === 'бот',
-        muted: c.id === 'swallow',
-        pinned: c.id === 'swallow' || d.order >= 9,
-        onOpen: () => void this.runDialogue(d),
-      });
-    }
-
-    // групповой чат смены — всегда доступен, но не обязателен
-    rows.push({
-      id: 'team',
-      name: 'ночная смена 🦉',
-      avatar: { initials: 'НС', hue: 3, emoji: '🦉' },
-      time: hhmm(store.s.clockMin),
-      sender: 'Света',
-      preview: store.get('stress') > 60 ? 'алён ты живая' : 'чайник',
-      muted: true,
-      pinned: true,
-      onOpen: () => void this.runTeamChat(),
-    });
-
-    // служебный канал
-    rows.push({
-      id: 'channel',
-      name: 'Ласточка Телеком | Для сотрудников',
-      avatar: { initials: 'ЛТ', hue: 2, emoji: '📡' },
-      time: '21:40',
-      preview: 'Напоминаем: план по FCR на декабрь — 86%',
-      previewIcon: '📣',
-      muted: true,
-      onOpen: () => void this.runChannel(),
-    });
-
-    if (store.get('weird') >= 70) {
-      rows.push({
-        id: 'debug',
-        name: '#ops-debug',
-        avatar: { initials: '##', hue: 0, emoji: '⬛' },
-        time: '03:47',
-        preview: `seed=${store.s.seed}; operator=11; run=${store.s.ngPlus}`,
-        unread: 1,
-        onOpen: () => void this.runDebug(),
-      });
-    }
-
-    this.list.render(rows);
-
-    // когда очередь пуста — закрываем смену
-    if (!q.length) {
-      const btn = el('button', 'btn wide');
-      btn.textContent = store.s.shift >= 5 ? 'Закрыть ночь инвентаризации' : 'Закрыть смену';
-      btn.style.cssText = 'margin:14px 12px 100px;width:calc(100% - 24px)';
-      btn.onclick = () => {
-        sfx.tap();
-        void this.endShift();
-      };
-      this.list.root.querySelector('.cl-rows')?.appendChild(btn);
-    }
-  }
-
-  // ───────────────────────────────── SceneApi
-
-  private api(): SceneApi {
-    const self = this;
-    const api: SceneApi = {
-      chat: this.chat,
-      async say(peer, text, opts) {
-        return self.push(peer, text, opts);
-      },
-      async me(text, opts) {
-        return self.pushMe(text, opts);
-      },
-      service(text) {
-        self.chat.add({ id: mid('s'), peer: 'system', out: false, kind: 'service', service: true, text, time: store.s.clockMin }, { silent: true });
-      },
-      wait: (ms) => sleep(ms),
-      async choose(choices) {
-        return self.ask(choices);
-      },
-      toast(text, icon, kind) {
-        toast({ text, icon, kind });
-      },
-      presence(text, kind) {
-        self.header.update({ subtitle: text, subtitleKind: kind ?? 'plain' });
-      },
-      pin(title, text, emoji) {
-        self.pinned.show({ index: 0, total: 1, title, text, thumbEmoji: emoji });
-      },
-      unpin() {
-        self.pinned.hide();
-      },
-      cat(on) {
-        if (on && !self.catEl) {
-          self.catEl = el('div', 'cat-sprite', '🐈');
-          self.frame.appendChild(self.catEl);
-        } else if (!on && self.catEl) {
-          self.catEl.remove();
-          self.catEl = null;
+    if (!this.nightOver) {
+      let changed = false;
+      for (const s of this.slots) {
+        if (s.done || s.patienceTotal <= 0) continue;
+        if (this.active?.id === s.id && this.busy) continue; // активный ждёт твоего ответа отдельно
+        s.patienceLeft -= dt;
+        if (s.patienceLeft <= 0) {
+          s.patienceLeft = 0;
+          this.abandon(s);
+          changed = true;
         }
-      },
-    };
-    return api;
-  }
-
-  private async push(peer: string, text: string, opts?: Partial<Msg> & { typing?: number }): Promise<string> {
-    const typing = opts?.typing ?? (text.length > 0 ? Math.min(2600, 380 + text.length * 22) : 0);
-    if (typing > 0 && !store.settings.fastText) {
-      this.chat.showTyping(peer);
-      this.header.update({ subtitle: 'печатает…', subtitleKind: 'typing' });
-      await sleep(store.settings.fastText ? typing * 0.3 : typing);
-      this.chat.hideTyping();
-      this.restorePresence();
+      }
+      const map: Record<string, number> = {};
+      for (const s of this.slots) map[s.id] = s.patienceTotal > 0 ? s.patienceLeft / s.patienceTotal : 1;
+      this.term.updateWaits(map);
+      if (changed) this.renderQueue();
     }
-    const id = mid('i');
-    const { typing: _t, ...rest } = opts ?? {};
-    void _t;
-    this.chat.add({
-      id,
-      peer,
-      out: false,
-      kind: 'text',
-      text,
-      time: store.s.clockMin,
-      ...rest,
-    } as Msg);
-    return id;
+    this.raf = requestAnimationFrame(this.loop);
+  };
+
+  private abandon(s: Slot): void {
+    s.done = true;
+    const clientId = s.entry.kind === 'story' ? s.entry.d.client : s.id;
+    recordOutcome(clientId, 'abandoned');
+    store.apply({ scales: { kpi: -4, trust: -4, stress: 3 } });
+    sfx.churn();
+    toast({ text: `${s.name} не дождался ответа`, icon: '✕', kind: 'bad' });
+    if (this.active?.id === s.id) {
+      this.active = null;
+      this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone: 'bad', time: store.s.clockMin, text: 'Абонент покинул диалог' });
+      this.term.action('К очереди', () => this.toQueue());
+    }
+    this.checkNightEnd();
   }
 
-  private async pushMe(text: string, opts?: Partial<Msg>): Promise<string> {
-    const id = mid('o');
-    this.chat.add({ id, peer: 'me', out: true, kind: 'text', text, time: store.s.clockMin, read: false, ...opts } as Msg);
-    await sleep(420);
-    this.chat.markRead();
-    return id;
+  // ═══════════════════════════ всплывающие окна
+
+  private scheduleWindow(delay?: number): void {
+    if (this.winTimer !== null) clearTimeout(this.winTimer);
+    const weird = store.get('weird');
+    const stress = store.get('stress');
+    const base = delay ?? store.s.rng.int(18000, 46000) * (store.s.difficulty === 'cozy' ? 1.6 : 1);
+    const mod = 1 - Math.min(0.45, (weird + stress) / 400);
+    this.winTimer = window.setTimeout(() => {
+      if (!this.nightOver) this.popup();
+      this.scheduleWindow();
+    }, base * mod);
   }
 
-  private restorePresence(): void {
-    const c = this.currentDialogue ? CLIENTS[this.currentDialogue.client] : null;
-    this.header.update({
-      subtitle: c?.presence ?? '',
-      subtitleKind: c?.presence === 'в сети' ? 'online' : 'plain',
+  private popup(): void {
+    if (this.wm.count() > 5) return;
+    const spec = pickWindow(store.s.rng, store.get('weird'));
+    this.wm.spawn(spec);
+    store.add('stress', 0.6);
+  }
+
+  private quizResult(): void {
+    const r = store.s.rng;
+    const who = r.pick([
+      'Вы — <b>пустой стул</b>. Их двенадцать, а вас одиннадцать.',
+      'Вы — <b>кот Пельмень</b>. Единственный сотрудник с положительным NPS.',
+      'Вы — <b>пункт 8.2</b>. Разрешаете юмор, который невозможно пошутить.',
+      'Вы — <b>обещанный платёж</b>. Всегда помогаете, но ненадолго.',
+      'Вы — <b>рабочее место 7</b>. Вас нет в эксплуатации, но вы есть в графике.',
+      'Вы — <b>ошибка 651</b>. Проблема не в вас, а в пароле, который сменили без вас.',
+    ]);
+    this.wm.spawn({
+      id: 'quizres',
+      kind: 'banner',
+      title: 'результат теста',
+      html: `<div class="smalltext" style="font-size:13px;line-height:1.5">${who}</div>`,
+      buttons: [{ label: 'ПОДЕЛИТЬСЯ', primary: true }, { label: 'Закрыть' }],
+      w: 300,
     });
   }
 
-  private ask(choices: Choice[]): Promise<Choice> {
+  // ═══════════════════════════ открытие обращения
+
+  private toQueue(): void {
+    this.active = null;
+    this.busy = false;
+    this.term.setHeader({ name: 'ОЧЕРЕДЬ', sub: 'выберите обращение', id: `смена ${store.s.shift}/${TOTAL_NIGHTS}` });
+    this.term.setReplyLabel('');
+    this.renderQueue();
+    if (!this.checkNightEnd()) this.term.message('Выберите обращение в очереди слева.');
+    void saveGame();
+  }
+
+  private checkNightEnd(): boolean {
+    if (this.nightOver) return true;
+    if (this.slots.some((s) => !s.done)) return false;
+    this.nightOver = true;
+    this.term.setReplyLabel('');
+    this.term.action(
+      store.s.shift >= TOTAL_NIGHTS ? 'Закрыть ночь инвентаризации' : 'Сдать смену',
+      () => void this.endNight(),
+    );
+    this.term.add({
+      id: lid(),
+      who: 'sys',
+      name: '',
+      kind: 'beat',
+      time: store.s.clockMin,
+      text: 'Очередь пуста. Впервые за ночь.',
+    });
+    return true;
+  }
+
+  private async open(s: Slot): Promise<void> {
+    if (this.busy || s.done) return;
+    this.active = s;
+    this.renderQueue();
+    this.term.clearLog();
+    if (s.entry.kind === 'story') await this.runStory(s, s.entry.d);
+    else await this.runGenerated(s, s.entry.t);
+  }
+
+  // ═══════════════════════════ процедурное обращение
+
+  private async runGenerated(s: Slot, t: GenTicket): Promise<void> {
+    this.busy = true;
+    this.term.setHeader({
+      name: t.name,
+      sub: `${t.handle} · ${t.problem.cat === 'tech' ? 'техническое' : t.problem.cat === 'money' ? 'финансовое' : 'общее'}`,
+      live: true,
+      id: `#${s.id.slice(-4)}`,
+    });
+    this.term.setReplyLabel('читает…');
+
+    for (const line of t.opening) {
+      await this.incoming(t.name, line, t.weird && line === t.opening[t.opening.length - 1] ? 'glitch-text' : undefined);
+    }
+
+    let stage = 1;
+    let guard = 0;
+    while (guard++ < 6) {
+      const opts = stage === 1 ? t.stage1 : t.stage2;
+      const picked = await this.askGen(s, opts);
+      if (!picked) return; // ушёл по таймеру
+
+      await this.sendReply(t.name, picked.text);
+
+      if (picked.probe && stage === 1) {
+        stage = 2;
+        for (const l of t.probeLines) await this.incoming(t.name, l);
+        continue;
+      }
+      if (picked.correct) {
+        await this.incoming(t.name, t.thanks);
+        const bonusByProbe = stage === 2 ? 1 : 0.7; // решил без уточнения — быстрее, но рискованнее
+        store.apply({
+          scales: {
+            kpi: 7 * bonusByProbe + 2,
+            trust: 9 * bonusByProbe,
+            stress: -1,
+          },
+        });
+        return this.close(s, stage === 2 ? 'resolved' : 'resolved', 'Обращение решено');
+      }
+      if (picked.escalate) {
+        await this.incoming(t.name, 'Ладно. Передавайте.');
+        store.apply({ scales: { kpi: -5, relTeam: -3, suspicion: 3 } });
+        return this.close(s, 'escalated', 'Передано старшему оператору');
+      }
+      if (picked.close) {
+        store.apply({ scales: { kpi: -3, trust: -6 } });
+        return this.close(s, 'resolvedSlow', 'Обращение закрыто оператором');
+      }
+      if (picked.rude) {
+        await this.incoming(t.name, t.angry);
+        store.apply({ scales: { trust: -12, kpi: -3, suspicion: 4, stress: 3 } });
+        if (store.s.rng.chance(0.55)) return this.close(s, 'complaint', 'Зарегистрирована жалоба');
+        stage = 2;
+        continue;
+      }
+      if (picked.warm) {
+        await this.incoming(t.name, store.s.rng.pick(t.archetype.filler));
+        store.apply({ scales: { trust: 6, stress: -2, kpi: -1 } });
+        stage = 2;
+        continue;
+      }
+      if (picked.joke) {
+        const ok = store.s.rng.chance(0.62 + (t.trust - 50) / 200);
+        await this.incoming(t.name, ok ? store.s.rng.pick(['ахахах ну ладно', 'хорошо сказано', 'смешно. но интернета нет']) : 'Мне не смешно.');
+        store.apply({ scales: { trust: ok ? 7 : -7, stress: -4, suspicion: 3, kpi: -1 } });
+        stage = 2;
+        continue;
+      }
+      // пустышка
+      await this.incoming(t.name, store.s.rng.pick([t.angry, 'я это уже пробовал', 'не помогло']));
+      store.apply({ scales: { trust: -7, kpi: -2, stress: 2 } });
+      stage = 2;
+    }
+    return this.close(s, 'resolvedSlow', 'Обращение закрыто по таймауту');
+  }
+
+  private askGen(s: Slot, opts: GenOption[]): Promise<GenOption | null> {
     return new Promise((res) => {
-      this.composer.showChoices(choices, (c) => res(c));
+      let settled = false;
+      const total = s.patienceTotal;
+      const tick = () => {
+        if (settled) return;
+        if (total > 0) {
+          this.term.setReplyLabel('ваш ответ', { left: s.patienceLeft, total });
+          if (s.patienceLeft <= 0) {
+            settled = true;
+            res(null);
+            return;
+          }
+        } else this.term.setReplyLabel('ваш ответ');
+        requestAnimationFrame(tick);
+      };
+      tick();
+      this.term.showOptions(
+        opts.map((o) => ({
+          text: o.text,
+          rare: o.rare,
+          onPick: () => {
+            if (settled) return;
+            settled = true;
+            res(o);
+          },
+        })),
+      );
     });
   }
 
-  // ───────────────────────────────── диалог клиента
+  // ═══════════════════════════ сюжетное обращение
 
-  async runDialogue(d: Dialogue): Promise<void> {
-    this.currentDialogue = d;
-    const persona = CLIENTS[d.client];
-    this.live = spawnClient(persona);
-    this.chat.reset();
-    this.pinned.hide();
-    this.showChat();
-    store.s.activeChat = d.id;
-
-    this.header.update({
-      title: persona.name,
-      subtitle: persona.presence,
-      subtitleKind: persona.presence === 'в сети' ? 'online' : 'plain',
-      avatar: persona.avatar,
-      unreadTotal: this.queue().length * 7 + 1607,
-      prefixEmoji: undefined,
-      muted: false,
-      verified: persona.id === 'swallow',
-      onAvatar: () => openKpi(),
+  private async runStory(s: Slot, d: Dialogue): Promise<void> {
+    this.busy = true;
+    const p = CLIENTS[d.client];
+    this.term.setHeader({
+      name: p.name,
+      sub: `${p.handle} · ${p.presence}`,
+      live: p.presence === 'в сети' || p.presence === 'бот',
+      id: `#${String(d.order).padStart(4, '0')}`,
     });
-
-    if (d.returnOf) {
-      this.chat.add({
-        id: mid('d'),
-        peer: 'system',
-        out: false,
-        kind: 'service',
-        service: true,
-        text: 'Повторное обращение · предыдущий диалог закрыт как «решён»',
-        time: store.s.clockMin,
-        dateDivider: undefined,
-      });
-    }
-    this.chat.add({
-      id: mid('dd'),
-      peer: 'system',
-      out: false,
-      kind: 'service',
-      dateDivider: store.s.shift >= 4 ? 'Сегодня' : `${25 + store.s.shift} ноября`,
-      time: store.s.clockMin,
-    } as Msg);
-
-    if (persona.id === 'swallow') {
-      this.composer.showIdle('Сообщение', true);
-      this.pinned.show({
-        index: 0,
-        total: 2,
-        title: 'Закреплённое сообщение',
-        text: 'Модуль «Ласточка» v0.9.4-night · подсказки оператору',
-        thumbEmoji: '🐦',
-      });
-    } else {
-      this.composer.showIdle();
-    }
+    if (d.returnOf)
+      this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', time: store.s.clockMin, text: 'Повторное обращение. Предыдущее закрыто как «решено»' });
 
     let nodeId: string | undefined = d.entry;
     let guard = 0;
@@ -410,26 +476,23 @@ export class Director {
         nodeId = node.fallback;
         continue;
       }
-      const r = await this.runNode(d, node);
+      const r = await this.runNode(s, d, node);
       if (r.kind === 'goto') {
         nodeId = r.id;
         continue;
       }
-      if (r.kind === 'resolve') {
-        await this.closeDialogue(d, r.outcome);
-        return;
-      }
       if (r.kind === 'scene') {
         await this.runScene(r.scene, r.id);
-        await this.closeDialogue(d, 'resolved');
-        return;
+        return this.close(s, 'resolved', 'Обращение закрыто');
       }
+      if (r.kind === 'resolve') return this.close(s, r.outcome, outcomeLabel(r.outcome));
       break;
     }
-    await this.closeDialogue(d, 'resolved');
+    return this.close(s, 'resolved', 'Обращение закрыто');
   }
 
   private async runNode(
+    s: Slot,
     d: Dialogue,
     node: Node,
   ): Promise<
@@ -438,78 +501,39 @@ export class Director {
     | { kind: 'scene'; scene: 'boss' | 'horror' | 'comfort'; id: string }
     | { kind: 'end' }
   > {
-    // входящие
     for (const spec of node.incoming) {
       if (spec.cond && !store.test(spec.cond)) continue;
       await this.emitIncoming(d, spec);
     }
-
-    const choices = availableChoices(node.choices);
+    const choices = node.choices.filter((c) => store.test(c.cond));
     if (!choices.length) return { kind: 'end' };
 
-    // таймер терпения
-    let expired = false;
-    const live = this.live!;
-    const picked = await new Promise<Choice | null>((res) => {
-      let settled = false;
-      this.composer.showChoices(choices, (c) => {
-        if (settled) return;
-        settled = true;
-        this.timer.stop();
-        this.composer.hidePatience();
-        res(c);
-      });
-      if (live.patienceTotal > 0) {
-        this.timer.start(
-          live,
-          (left, total) => this.composer.setPatience(left, total, `терпение: ${CLIENTS[d.client].name}`),
-          () => {
-            if (settled) return;
-            settled = true;
-            expired = true;
-            this.composer.hidePatience();
-            res(null);
-          },
-        );
-      }
-    });
-
-    if (expired || !picked) {
-      await this.pushMe('…');
+    const picked = await this.askStory(s, choices);
+    if (!picked) {
       const t = node.onTimeout;
-      store.apply(t, 'Молчание', 'Ты не ответила вовремя. Клиент ждал, сколько мог — и перестал.');
-      toast({ text: 'Клиент не дождался ответа', icon: '⌛', kind: 'bad' });
+      store.apply(t, 'Молчание', 'Ответа не последовало. Абонент ждал, сколько мог.');
       if (t?.goto) return { kind: 'goto', id: t.goto };
       return { kind: 'resolve', outcome: t?.resolve ?? 'abandoned' };
     }
 
-    // отправка реплики
-    await this.pushMe(picked.text);
-    const entry = store.apply(picked.effects, picked.text, picked.why);
-    const trustDelta = picked.effects?.scales?.trust ?? 0;
-    reactToChoice(live, trustDelta);
+    await this.sendReply(CLIENTS[d.client].name, picked.text);
+    store.apply(picked.effects, picked.text, picked.why);
     syncWeirdClass();
-
-    if (entry && store.settings.showWhyPanel) {
-      const deltas = entry.deltas
-        .map((x) => `${x.d > 0 ? '+' : ''}${Math.round(x.d)} ${shortOf(x.id)}`)
-        .join(' · ');
-      toast({
-        text: deltas ? `${deltas}` : picked.why.slice(0, 90),
-        icon: entry.weight === 'major' ? '🔴' : entry.weight === 'medium' ? '🟡' : '⚪️',
-        kind: entry.weight === 'major' ? 'bad' : '',
-        ms: 2600,
-      });
-    }
     if (picked.effects?.rules?.length) {
-      rulebook.apply(picked.effects.rules);
-      this.hud.markRulesDirty();
+      codex.apply(
+        picked.effects.rules.map((r) =>
+          r.kind === 'strike'
+            ? ({ kind: 'strike', clause: r.ruleId } as const)
+            : r.kind === 'rewrite'
+              ? ({ kind: 'rewrite', clause: r.ruleId, text: r.text ?? '' } as const)
+              : ({ kind: 'reveal', clause: r.ruleId } as const),
+        ),
+      );
     }
 
     if (picked.boss) return { kind: 'scene', scene: 'boss', id: picked.boss };
     if (picked.horror) return { kind: 'scene', scene: 'horror', id: picked.horror };
     if (picked.comfort && !picked.resolve) return { kind: 'scene', scene: 'comfort', id: picked.comfort };
-
     if (picked.resolve) {
       if (picked.comfort) await this.runScene('comfort', picked.comfort);
       return { kind: 'resolve', outcome: picked.resolve };
@@ -518,456 +542,226 @@ export class Director {
     return { kind: 'end' };
   }
 
-  private async emitIncoming(d: Dialogue, spec: IncomingSpec): Promise<void> {
-    const peer = spec.from ?? d.client;
-    if (spec.delay) await sleep(store.settings.fastText ? spec.delay * 0.35 : spec.delay);
-    const text = interpolate(spec.text ?? '');
-    const typing = spec.typing ?? (text ? Math.min(2800, 320 + text.length * 20) : 0);
-    if (spec.kind !== 'service' && typing > 0) {
-      this.chat.showTyping(peer);
-      this.header.update({ subtitle: typingLabel(spec), subtitleKind: 'typing' });
-      await sleep(store.settings.fastText ? Math.min(600, typing * 0.3) : typing);
-      this.chat.hideTyping();
-      this.restorePresence();
-    }
-    const m: Msg = {
-      id: mid('i'),
-      peer,
-      out: false,
-      kind: spec.kind ?? 'text',
-      text,
-      time: store.s.clockMin,
-      sticker: spec.sticker,
-      voiceSeconds: spec.voiceSeconds,
-      file: spec.file,
-      photoLabel: spec.photo,
-      replyTo: spec.reply,
-      forwardFrom: spec.forwardFrom,
-      reactions: spec.reactions,
-      deleted: spec.deleted || spec.kind === 'deleted',
-      edited: spec.edited,
-      glitch: spec.glitch,
-      buttons: spec.buttons?.map((b) => ({ ...b, onClick: () => toast({ text: 'Кнопка нажата. Ответ всё равно выбираешь ты.', icon: '🔘' }) })),
-    };
-    if (spec.kind === 'photo') m.photoLabel = spec.photo ?? text;
-    this.chat.add(m);
-    if (spec.pinned) {
-      this.pinned.show({ index: 0, total: 1, title: 'Закреплённое сообщение', text: text || 'вложение', thumbEmoji: '📌' });
-    }
+  private askStory(s: Slot, choices: Choice[]): Promise<Choice | null> {
+    return new Promise((res) => {
+      let settled = false;
+      const total = s.patienceTotal;
+      const tick = () => {
+        if (settled) return;
+        if (total > 0) {
+          this.term.setReplyLabel('ваш ответ', { left: s.patienceLeft, total });
+          if (s.patienceLeft <= 0) {
+            settled = true;
+            res(null);
+            return;
+          }
+        } else this.term.setReplyLabel('ваш ответ');
+        requestAnimationFrame(tick);
+      };
+      tick();
+      this.term.showOptions(
+        choices.map((c) => ({
+          text: c.text,
+          rare: c.voice === 'secret',
+          onPick: () => {
+            if (settled) return;
+            settled = true;
+            res(c);
+          },
+        })),
+      );
+    });
   }
 
-  // ───────────────────────────────── сцены
+  // ═══════════════════════════ ввод-вывод реплик
 
-  private async runScene(kind: 'boss' | 'horror' | 'comfort', id: string): Promise<void> {
-    this.timer.stop();
-    this.composer.hidePatience();
+  private async incoming(name: string, text: string, glitch?: string): Promise<void> {
+    const who = name;
+    this.term.showTyping(who);
+    this.term.setSub('печатает…', true);
+    const ms = store.settings.fastText ? 220 : Math.min(2400, 340 + text.length * 17);
+    await sleep(ms);
+    this.term.hideTyping();
+    this.term.setSub('в сети', true);
+    this.term.add({ id: lid(), who, name, text, time: store.s.clockMin, glitch });
+  }
+
+  /** Алёна печатает ответ — со звуком клавиатуры, потом он уходит в ленту. */
+  private async sendReply(peer: string, text: string): Promise<void> {
+    await this.term.compose(text);
+    this.term.add({ id: lid(), who: 'me', name: 'Алёна', out: true, text, time: store.s.clockMin });
+    this.term.setReplyLabel('отправлено');
+    sfx.sent();
+    void peer;
+    await sleep(240);
+  }
+
+  private async emitIncoming(d: Dialogue, spec: IncomingSpec): Promise<void> {
+    const peerId = spec.from ?? d.client;
+    const name = CLIENTS[peerId]?.name ?? peerId;
+    if (spec.delay) await sleep(store.settings.fastText ? spec.delay * 0.3 : spec.delay);
+    const text = interpolate(spec.text ?? '');
+    if (spec.kind === 'service') {
+      this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', time: store.s.clockMin, text });
+      return;
+    }
+    if (text || spec.kind === 'voice' || spec.kind === 'file') {
+      this.term.showTyping(name);
+      this.term.setSub(typingLabel(spec), true);
+      const ms = spec.typing ?? Math.min(2600, 320 + text.length * 17);
+      await sleep(store.settings.fastText ? Math.min(400, ms * 0.3) : ms);
+      this.term.hideTyping();
+      this.term.setSub(CLIENTS[peerId]?.presence ?? 'в сети');
+    }
+    this.term.add({
+      id: lid(),
+      who: peerId,
+      name,
+      text: spec.deleted || spec.kind === 'deleted' ? '— сообщение удалено —' : text,
+      time: store.s.clockMin,
+      kind: spec.kind === 'voice' ? 'voice' : spec.kind === 'file' ? 'text' : 'text',
+      voiceSeconds: spec.voiceSeconds,
+      file: spec.file,
+      glitch: spec.glitch,
+    });
+  }
+
+  // ═══════════════════════════ завершение обращения
+
+  private async close(s: Slot, outcome: ClientOutcome, label: string): Promise<void> {
+    s.done = true;
+    this.busy = false;
+    const clientId = s.entry.kind === 'story' ? s.entry.d.client : s.id;
+    recordOutcome(clientId, outcome);
+    const tone = outcome === 'complaint' || outcome === 'abandoned' ? 'bad' : outcome === 'thanks' ? 'good' : undefined;
+    this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone, time: store.s.clockMin, text: label });
+    if (outcome === 'complaint') {
+      sfx.complaint();
+      store.apply({ scales: { kpi: -5, suspicion: 5, stress: 4 } });
+    } else if (outcome === 'thanks') {
+      sfx.resolved();
+      store.apply({ scales: { stress: -4 } });
+    } else if (outcome === 'resolved') sfx.resolved();
+
+    this.renderQueue();
+    await sleep(500);
+
+    // Переменное подкрепление: изредка после закрытого обращения ночь
+    // даёт передышку. Шанс выше, когда ты держишь себя в руках.
+    const calm = 1 - store.get('stress') / 100;
+    const good = outcome === 'resolved' || outcome === 'thanks';
+    if (good && !this.nightOver && store.s.rng.chance(0.08 + calm * 0.14)) {
+      const pool = store.get('relCat') > 40 ? ['cat', 'tea', 'window', 'silence'] : ['tea', 'window', 'thanks'];
+      const pick = store.s.rng.pick(pool);
+      await this.runScene('comfort', pick);
+    }
+
+    this.term.action('К очереди', () => this.toQueue());
+    void saveGame();
+  }
+
+  // ═══════════════════════════ сцены
+
+  private api(): SceneApi {
+    const self = this;
+    return {
+      async say(peer, text) {
+        const name = CLIENTS[peer]?.name ?? peer;
+        await self.incoming(name, text);
+        return lid();
+      },
+      async me(text) {
+        await self.sendReply('', text);
+        return lid();
+      },
+      service(text) {
+        self.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', time: store.s.clockMin, text });
+      },
+      note(text, tone) {
+        self.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone, time: store.s.clockMin, text });
+      },
+      wait: (ms) => sleep(ms),
+      async choose(choices) {
+        return new Promise((res) => {
+          self.term.showOptions(
+            choices.map((c) => ({ text: c.text, rare: c.voice === 'secret', onPick: () => res(c) })),
+          );
+        });
+      },
+      toast(text, icon, kind) {
+        toast({ text, icon, kind });
+      },
+      presence(text, live) {
+        self.term.setSub(text, !!live);
+      },
+      replaceLast(text) {
+        const nodes = self.term.root.querySelectorAll('.log .line');
+        const last = nodes[nodes.length - 1];
+        const body = last?.querySelector('.body > span:last-child');
+        if (body) body.textContent = text;
+      },
+      cat(on) {
+        if (on && !self.catEl) {
+          self.catEl = el('div', 'cat', '🐈');
+          self.root.appendChild(self.catEl);
+        } else if (!on && self.catEl) {
+          self.catEl.remove();
+          self.catEl = null;
+        }
+      },
+    };
+  }
+
+  async runScene(kind: 'boss' | 'horror' | 'comfort', id: string): Promise<void> {
     if (kind === 'boss') {
+      duck(0.42);
       const fight = new BossFight(id);
-      this.composer.takeOver(fight.element);
+      this.term.takeOver(fight.element);
       const res = await fight.start();
-      this.chat.add({
-        id: mid('b'),
-        peer: 'system',
-        out: false,
-        kind: 'service',
-        service: true,
-        text:
-          res === 'spare'
-            ? '✦ Вы пощадили противника'
-            : res === 'kill'
-              ? '✦ Противник сломлен'
-              : '✦ Самообладание кончилось',
-        time: store.s.clockMin,
-      });
+      duck(0.55);
       const def = BOSSES[id];
       const out = res === 'spare' ? def.onSpare : res === 'kill' ? def.onKill : def.onLose;
       for (const line of out.text) {
         if (!line) continue;
-        await sleep(650);
-        this.chat.add({
-          id: mid('bt'),
-          peer: 'system',
-          out: false,
-          kind: 'service',
-          service: true,
-          text: line,
-          time: store.s.clockMin,
-        });
+        await sleep(560);
+        this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', time: store.s.clockMin, text: line });
       }
-      this.composer.showIdle();
-      await sleep(900);
+      await sleep(700);
       return;
     }
     const scene = kind === 'horror' ? HORROR_SCENES[id] : COMFORT_SCENES[id];
     if (!scene) return;
-    this.composer.message(kind === 'horror' ? '…' : 'перерыв');
+    this.term.message(kind === 'horror' ? '…' : 'перерыв');
     await scene(this.api());
     syncWeirdClass();
-    this.composer.showIdle();
-    await sleep(700);
+    await sleep(500);
   }
 
-  private async closeDialogue(d: Dialogue, outcome: ClientOutcome): Promise<void> {
-    this.timer.stop();
-    this.composer.hidePatience();
-    this.done.add(d.id);
-    recordOutcome(d.client, outcome);
+  // ═══════════════════════════ конец ночи
 
-    const label: Record<ClientOutcome, [string, string]> = {
-      resolved: ['Обращение закрыто · решено', '✅'],
-      resolvedSlow: ['Обращение закрыто · решено частично', '🟡'],
-      escalated: ['Передано супервизору', '⬆️'],
-      abandoned: ['Клиент покинул диалог', '🚪'],
-      complaint: ['Зарегистрирована жалоба', '⚠️'],
-      thanks: ['Благодарность · CSAT 5/5', '💛'],
-    };
-    const [txt, icon] = label[outcome];
-    this.chat.add({
-      id: mid('c'),
-      peer: 'system',
-      out: false,
-      kind: 'service',
-      service: true,
-      text: `${icon} ${txt}`,
-      time: store.s.clockMin,
-    });
-    if (outcome === 'complaint') sfx.complaint();
-    else if (outcome === 'thanks') sfx.good();
-    else sfx.tap();
-
-    // мягкие пост-эффекты
-    if (outcome === 'complaint') store.apply({ scales: { kpi: -5, suspicion: 5, stress: 4 } });
-    if (outcome === 'abandoned') store.apply({ scales: { kpi: -3, trust: -3 } });
-    if (outcome === 'thanks') store.apply({ scales: { stress: -4 } });
-
-    this.composer.action(this.queue().length ? 'К списку чатов' : 'К списку чатов (очередь пуста)', () =>
-      this.showList(),
-    );
-    await sleep(400);
-  }
-
-  // ───────────────────────────────── побочные чаты
-
-  private async runTeamChat(): Promise<void> {
-    this.currentDialogue = null;
-    this.chat.reset();
-    this.showChat();
-    this.header.update({
-      title: 'ночная смена 🦉',
-      subtitle: '5 участников, 4 в сети',
-      subtitleKind: 'plain',
-      avatar: { initials: 'НС', hue: 3, emoji: '🦉' },
-      muted: true,
-      verified: false,
-      unreadTotal: 1607,
-    });
-    this.pinned.show({
-      index: 1,
-      total: 3,
-      title: 'Закреплённое сообщение',
-      text: 'Марго: кто берёт Клиента-Легенду — тому чай с меня 💀',
-      thumbEmoji: '💀',
-    });
-    this.composer.showIdle();
-
-    const stressed = store.get('stress') > 55;
-    const lines: [string, string][] = stressed
-      ? [
-          ['sveta', 'алён ты живая'],
-          ['arsen', 'она не отвечает уже 40 минут'],
-          ['margo', 'Алёна, если ты это читаешь — просто напиши точку.'],
-          ['kursbot', 'USD 92,41 · EUR 100,12 · смена закончится через 2 ч 14 мин'],
-        ]
-      : [
-          ['sveta', 'чайник'],
-          ['arsen', '+'],
-          ['margo', 'Пельмень опять отправил клиенту 400 букв «ж». Клиент поставил 5 звёзд.'],
-          ['sveta', 'он профи'],
-          ['kursbot', 'USD 92,41 · EUR 100,12 · смена закончится через 2 ч 14 мин'],
-        ];
-    for (const [p, t] of lines) {
-      await this.push(p, t, { typing: 700 });
-      await sleep(260);
-    }
-    const c = await this.ask([
-      {
-        id: 'tm_dot',
-        voice: 'empathy',
-        text: '.',
-        why: 'Точка в чате смены — это код. Он значит «я тут, но не могу говорить». Все четверо его знают.',
-        effects: { scales: { relTeam: 7, stress: -5 } },
-      },
-      {
-        id: 'tm_joke',
-        voice: 'meme',
-        text: 'Пельмень — единственный сотрудник с положительным NPS. Повысьте его.',
-        why: 'Марго поставила 💀, Арсен написал «+». Стресс падает, и это не метафора: смех реально снижает кортизол.',
-        effects: { scales: { relTeam: 10, stress: -8, relCat: 6 } },
-      },
-      {
-        id: 'tm_work',
-        voice: 'protocol',
-        text: 'Не могу, очередь.',
-        why: 'Occupancy растёт, отношения — нет. В следующей смене Света напишет тебе на одно сообщение меньше.',
-        effects: { scales: { relTeam: -5, kpi: 3, stress: 4 } },
-      },
-    ]);
-    await this.pushMe(c.text);
-    store.apply(c.effects, c.text, c.why);
-    if (c.id === 'tm_joke') {
-      await sleep(500);
-      this.chat.addReaction(this.chat.all()[this.chat.all().length - 1].id, '💀', 2);
-      await this.push('arsen', '+', { typing: 400 });
-      await this.runScene('comfort', 'tea');
-    } else if (c.id === 'tm_dot') {
-      await this.push('sveta', 'поняла. чайник стоит, придёшь — налью', { typing: 1200 });
-    } else {
-      await this.push('margo', 'ок', { typing: 500 });
-    }
-    this.composer.action('К списку чатов', () => this.showList());
-  }
-
-  private async runChannel(): Promise<void> {
-    this.currentDialogue = null;
-    this.chat.reset();
-    this.showChat();
-    this.header.update({
-      title: 'Ласточка Телеком | Для сотрудников',
-      subtitle: '1 412 подписчиков',
-      subtitleKind: 'plain',
-      avatar: { initials: 'ЛТ', hue: 2, emoji: '📡' },
-      muted: true,
-      verified: true,
-      unreadTotal: 1607,
-    });
-    this.pinned.hide();
-    this.composer.message('Вы не можете писать в этот канал');
-
-    const posts: Msg[] = [
-      {
-        id: mid('ch'),
-        peer: 'system',
-        out: false,
-        channel: true,
-        kind: 'text',
-        text: '📣 **План по FCR на декабрь — 86%.**\n\nНапоминаем: показатель считается по обращениям, закрытым без повторного контакта в течение 7 дней.',
-        time: 0,
-        views: 1388,
-        reactions: [
-          { emoji: '👍', count: 4 },
-          { emoji: '💀', count: 61 },
-          { emoji: '🤡', count: 29 },
-        ],
-      },
-      {
-        id: mid('ch'),
-        peer: 'system',
-        out: false,
-        channel: true,
-        kind: 'photo',
-        photoLabel: 'Оператор месяца',
-        text: '🏆 Оператор месяца — Кирилл (место 7). Поздравляем!',
-        time: 2,
-        views: 1402,
-        reactions: [{ emoji: '🕯', count: 47 }],
-      },
-      {
-        id: mid('ch'),
-        peer: 'system',
-        out: false,
-        channel: true,
-        kind: 'text',
-        text: '⚠️ Обновлён «Перечень правил». Редакция 4.2.1. Просьба ознакомиться до начала смены.',
-        time: 4,
-        views: 1411,
-        buttons: [{ label: 'Открыть перечень', icon: '📕', onClick: () => openRules() }],
-      },
-      {
-        id: mid('ch'),
-        peer: 'system',
-        out: false,
-        channel: true,
-        kind: 'text',
-        text: '🎁 Пробный период корпоративного VPN всё ещё ждёт вас — 1 дн. бесплатно.',
-        time: 6,
-        views: 1390,
-        buttons: [{ label: 'Активировать', icon: '✅' }],
-      },
-    ];
-    for (const p of posts) {
-      this.chat.add(p);
-      await sleep(260);
-    }
-    if (store.get('weird') > 35) {
-      await sleep(1200);
-      this.chat.add({
-        id: mid('ch'),
-        peer: 'system',
-        out: false,
-        channel: true,
-        kind: 'text',
-        text: '🎁 Пробный период корпоративного VPN всё ещё ждёт вас — 1 дн. бесплатно.',
-        time: 7,
-        views: 1390,
-        buttons: [{ label: 'Активировать', icon: '✅' }],
-        glitch: 'glitch-text',
-      });
-      store.add('weird', 2);
-    }
-    this.composer.action('К списку чатов', () => this.showList());
-  }
-
-  private async runDebug(): Promise<void> {
-    this.currentDialogue = null;
-    this.chat.reset();
-    this.showChat();
-    this.header.update({
-      title: '#ops-debug',
-      subtitle: 'служебный канал · не для операторов',
-      subtitleKind: 'plain',
-      avatar: { initials: '##', hue: 0, emoji: '⬛' },
-      muted: false,
-      verified: false,
-      unreadTotal: 1607,
-    });
-    this.composer.message('…');
-    const lines = [
-      `seed=${store.s.seed}; operator=11; run=${store.s.ngPlus}`,
-      `flags=${store.s.flags.size}; weird=${Math.round(store.get('weird'))}; suspicion=${Math.round(store.get('suspicion'))}`,
-      `predicted_choice: "${lastChoiceText()}" p=0.${60 + (store.s.flags.size % 38)}`,
-      'note: оператор читает этот канал. это не предусмотрено.',
-    ];
-    for (const l of lines) {
-      await this.push('system', l, { typing: 420, glitch: 'glitch-text' });
-      await sleep(400);
-    }
-    store.add('weird', 5);
-    syncWeirdClass();
-    this.composer.action('Закрыть', () => this.showList());
-  }
-
-  private async runEcho(): Promise<void> {
-    this.done.add('echo');
-    this.currentDialogue = null;
-    this.chat.reset();
-    this.showChat();
-    const last = store.s.runs[0];
-    this.header.update({
-      title: 'Алёна',
-      subtitle: 'был(а) в сети очень давно',
-      subtitleKind: 'plain',
-      avatar: { initials: 'АЛ', hue: 6, emoji: '🕯' },
-      muted: false,
-      verified: false,
-      unreadTotal: 1607,
-    });
-    this.composer.showIdle();
-    await this.push('echoAlena', 'привет', { typing: 2600 });
-    await this.push(
-      'echoAlena',
-      last
-        ? `я — та, у которой получилось «${last.endingTitle.toLowerCase()}». ${new Date(last.at).toLocaleDateString('ru-RU')}.`
-        : 'я уже была здесь.',
-      { typing: 2200 },
-    );
-    await this.push('echoAlena', 'я не буду советовать. советы отсюда не работают.', { typing: 1900 });
-    const c = await this.ask([
-      {
-        id: 'ec_ask',
-        voice: 'empathy',
-        text: 'Что ты сделала не так?',
-        why: 'Она ответит: «ничего. я сделала всё как надо. это и было не так». Странность растёт, но растёт и шанс увидеть мета-концовку.',
-        effects: { scales: { weird: 10, relBot: 4 } },
-      },
-      {
-        id: 'ec_close',
-        voice: 'protocol',
-        text: 'Это не относится к обслуживанию.',
-        why: 'П. 6.2 применён к самой себе. Чат исчез из списка. Странность не выросла — и ветка «эхо» в этом забеге закрыта.',
-        effects: { scales: { weird: -4, suspicion: -3 } },
-      },
-      {
-        id: 'ec_warn',
-        voice: 'secret',
-        text: 'Не открывай дверь.',
-        cond: { echoEndings: ['e_wolves_torn', 'e_wolves_hurt', 'e_door_opened_survived'] },
-        why: 'Ты предупредила саму себя из прошлого забега. Она ответила «поздно». В этом прохождении обещание Кириллу будет держать на один звонок дольше.',
-        effects: { scales: { weird: 8, relKirill: 10 }, flags: ['major.echo_warning'] },
-      },
-    ]);
-    await this.pushMe(c.text);
-    store.apply(c.effects, c.text, c.why);
-    if (c.id === 'ec_ask') {
-      await this.push('echoAlena', 'ничего. я сделала всё как надо.', { typing: 2400 });
-      await this.push('echoAlena', 'это и было не так.', { typing: 1600 });
-    } else if (c.id === 'ec_warn') {
-      await this.push('echoAlena', 'поздно', { typing: 3400 });
-    } else {
-      await sleep(900);
-      this.chat.deleteMsg(this.chat.all()[1].id);
-    }
-    syncWeirdClass();
-    this.composer.action('К списку чатов', () => this.showList());
-  }
-
-  // ───────────────────────────────── конец смены / игры
-
-  private async endShift(): Promise<void> {
-    if (this.clockTick !== null) clearInterval(this.clockTick);
+  private async endNight(): Promise<void> {
+    if (this.clockTimer !== null) clearInterval(this.clockTimer);
+    if (this.winTimer !== null) clearTimeout(this.winTimer);
+    this.wm.closeAll();
     bus.emit(EV.shiftEnded, store.s.shift);
     const rent = maybeChargeRent();
     const pay = applyShiftPay();
+    codex.nightlyDrift(store.s.shift);
     void saveGame();
 
-    const isLast = store.s.shift >= 5;
-    openShiftReport(pay, rent, () => {
-      if (isLast) void this.finishGame();
-      else void this.startShift(store.s.shift + 1);
-    }, isLast);
+    const last = store.s.shift >= TOTAL_NIGHTS;
+    showNightReport(pay, rent, last, () => {
+      if (last) void this.finish();
+      else void this.startNight(store.s.shift + 1);
+    });
   }
 
-  /** Отладочный мост для QA и для перехода по ссылке вида #shift=4 */
-  async debugJump(opts: { shift?: number; flags?: string[]; scales?: Record<string, number>; scene?: [('horror' | 'comfort' | 'boss'), string]; endShift?: boolean; ending?: boolean }): Promise<void> {
-    if (opts.shift) {
-      store.s.shift = opts.shift;
-      store.curStat();
-    }
-    for (const f of opts.flags ?? []) store.flag(f);
-    for (const [k, v] of Object.entries(opts.scales ?? {})) store.set(k as never, v);
-    syncWeirdClass();
-    if (opts.scene) {
-      this.currentDialogue = null;
-      this.chat.reset();
-      this.showChat();
-      this.header.update({
-        title: opts.scene[0] === 'boss' ? 'Боссфайт' : opts.scene[1],
-        subtitle: 'отладка',
-        subtitleKind: 'plain',
-        avatar: { initials: '??', hue: 0, emoji: '🧪' },
-        unreadTotal: 1607,
-      });
-      await this.runScene(opts.scene[0], opts.scene[1]);
-      this.composer.action('К списку чатов', () => this.showList());
-      return;
-    }
-    if (opts.endShift) {
-      await this.endShift();
-      return;
-    }
-    if (opts.ending) {
-      await this.finishGame();
-      return;
-    }
-    this.refreshList();
-  }
-
-  private async finishGame(): Promise<void> {
-    // доводим оси до финального состояния по шкалам и флагам
+  private async finish(): Promise<void> {
     this.settleAxes();
     const e = resolveEnding();
     store.s.endingId = e.id;
     const epi = buildEpilogue();
-    await recordRun({
+    const rec = {
       endingId: e.id,
       endingTitle: e.title,
       at: Date.now(),
@@ -977,19 +771,11 @@ export class Director {
       seed: store.s.seed,
       difficulty: store.s.difficulty,
       flags: Array.from(store.s.flags),
-    });
-    store.s.runs.unshift({
-      endingId: e.id,
-      endingTitle: e.title,
-      at: Date.now(),
-      shift: store.s.shift,
-      scales: { ...store.s.scales },
-      axes: { ...store.s.axes },
-      seed: store.s.seed,
-      difficulty: store.s.difficulty,
-      flags: Array.from(store.s.flags),
-    });
+    };
+    await recordRun(rec);
+    store.s.runs.unshift(rec);
     bus.emit(EV.ending, e.id);
+    duck(0.45, 1.2);
     showEnding({
       title: e.title,
       tone: e.tone,
@@ -1001,20 +787,19 @@ export class Director {
         const runs = store.s.runs;
         const ng = store.s.ngPlus + 1;
         store.reset(undefined, store.s.difficulty, { runs, ngPlus: ng });
-        rulebook.reset();
+        codex.reset();
         document.body.className = '';
-        void this.startShift(1);
+        duck(0.55, 0.6);
+        void this.startNight(1);
       },
       onGallery: () => openGallery(),
     });
   }
 
-  /** Финальная «усадка» осей: шкалы и флаги дотягивают то, что не выставили выборы. */
+  /** Доводим оси до финального состояния по шкалам и флагам. */
   private settleAxes(): void {
-    const s = store.s;
-    const a = s.axes;
-
-    if (store.get('money') >= 42000 && a.freedom !== 'debt') a.freedom = a.freedom === 'free' ? 'free' : 'stuck';
+    const a = store.s.axes;
+    if (store.get('money') >= 42000 && a.freedom !== 'debt' && a.freedom !== 'free') a.freedom = 'stuck';
     if (store.get('money') < 0) a.freedom = 'debt';
 
     if (a.status === 'operator') {
@@ -1039,25 +824,79 @@ export class Director {
       a.weird = 'wolves';
       if (a.body === 'alive') a.body = 'hurt';
     }
-
     if (a.kirill === 'notfound') {
       if (store.has('major.erased_kirill')) a.kirill = 'betrayed';
       else if (store.has('major.promise_kirill') || store.has('major.kept_promise')) a.kirill = 'saved';
       else if (store.has('med.kirill_in_schedule')) a.kirill = 'replaced';
     }
-
     if (a.swallow === 'ignored') {
       if (store.has('major.bot_rescued') || store.has('major.defended_bot')) a.swallow = 'saved';
       else if (store.has('major.bot_deleted') || store.has('major.reported_bot')) a.swallow = 'deleted';
       else if (store.has('major.merged') || store.has('major.bot_answers')) a.swallow = 'merged';
     }
-    // «стала голосом»: слияние + высокий KPI + ушла
     if (a.swallow === 'merged' && store.get('kpi') >= 88 && (a.status === 'vanished' || a.status === 'fired'))
       a.swallow = 'becameVoice';
+    if (store.has('major.voice_archive') && a.swallow !== 'deleted') a.swallow = 'becameVoice';
+  }
+
+  // ═══════════════════════════ отладочный мост (QA)
+
+  async debugJump(opts: {
+    night?: number;
+    flags?: string[];
+    scales?: Record<string, number>;
+    scene?: ['horror' | 'comfort' | 'boss', string];
+    endNight?: boolean;
+    ending?: boolean;
+    popup?: string;
+  }): Promise<void> {
+    if (opts.night) {
+      store.s.shift = opts.night;
+      store.curStat();
+    }
+    for (const f of opts.flags ?? []) store.flag(f);
+    for (const [k, v] of Object.entries(opts.scales ?? {})) store.set(k as never, v);
+    syncWeirdClass();
+    if (opts.popup) {
+      this.popup();
+      return;
+    }
+    if (opts.scene) {
+      this.term.clearLog();
+      this.term.setHeader({ name: opts.scene[1], sub: 'отладка', id: 'DEBUG' });
+      await this.runScene(opts.scene[0], opts.scene[1]);
+      this.term.action('К очереди', () => this.toQueue());
+      return;
+    }
+    if (opts.endNight) {
+      await this.endNight();
+      return;
+    }
+    if (opts.ending) {
+      await this.finish();
+      return;
+    }
+    await this.startNight(store.s.shift);
+  }
+
+  destroy(): void {
+    if (this.raf !== null) cancelAnimationFrame(this.raf);
+    if (this.clockTimer !== null) clearInterval(this.clockTimer);
+    if (this.winTimer !== null) clearTimeout(this.winTimer);
+    this.term.destroy();
   }
 }
 
-// ───────────────────────────────── утилиты
+function outcomeLabel(o: ClientOutcome): string {
+  return {
+    resolved: 'Обращение решено',
+    resolvedSlow: 'Обращение закрыто частично',
+    escalated: 'Передано старшему оператору',
+    abandoned: 'Абонент покинул диалог',
+    complaint: 'Зарегистрирована жалоба',
+    thanks: 'Благодарность · оценка 5 из 5',
+  }[o];
+}
 
 function interpolate(s: string): string {
   const st = store.curStat();
@@ -1071,30 +910,6 @@ function interpolate(s: string): string {
 
 function typingLabel(spec: IncomingSpec): string {
   if (spec.kind === 'voice') return 'записывает голосовое…';
-  if (spec.kind === 'photo') return 'отправляет фото…';
   if (spec.kind === 'file') return 'отправляет файл…';
   return 'печатает…';
 }
-
-function shortOf(id: string): string {
-  const map: Record<string, string> = {
-    kpi: 'KPI',
-    trust: 'CSAT',
-    stress: 'стресс',
-    suspicion: 'надзор',
-    money: '₽',
-    weird: 'странность',
-    relBot: 'Ласточка',
-    relKirill: 'Кирилл',
-    relTeam: 'смена',
-    relCat: 'кот',
-  };
-  return map[id] ?? id;
-}
-
-function lastChoiceText(): string {
-  const w = store.s.why[store.s.why.length - 1];
-  return w ? w.choiceText.slice(0, 40) : '—';
-}
-
-export { ALL_DIALOGUES };

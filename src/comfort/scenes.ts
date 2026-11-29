@@ -1,97 +1,88 @@
 /**
- * Комфортные сцены — передышка и награда за низкий стресс.
+ * Уютные сцены — передышка и награда за низкий стресс.
  *
- * Правило: комфорт не бесплатный. Он стоит AHT и чуть-чуть KPI.
- * Это сознательно: в игре про метрики доброта должна иметь цену в метриках.
+ * Комфорт стоит показателей: перерыв бьёт по времени обработки, кот роняет
+ * ответ клиенту. В игре про метрики доброта обязана иметь цену в метриках,
+ * иначе она ничего не стоит.
  */
 import type { Scene, SceneApi } from '../engine/scene';
 import { store } from '../engine/state';
 import { sfx } from '../engine/audio';
-import { el } from '../ui/dom';
 
 export const COMFORT_SCENES: Record<string, Scene> = {
   // ── кот Пельмень
   async cat(api: SceneApi) {
     sfx.purr();
     api.cat(true);
-    glow();
-    await api.wait(1100);
-    api.service('Пельмень лёг на клавиатуру. Вес 7.4 кг. Штатным расписанием не предусмотрен');
-    await api.wait(1400);
-    await api.me('жжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжж');
-    await api.wait(900);
-    await api.say('sveta', 'алён у тебя всё норм', { typing: 900 });
-    await api.wait(700);
-    await api.say('margo', 'Это кот. Клиент поставил 5 звёзд.', { typing: 1300 });
-    await api.wait(900);
-    api.chat.addReaction(api.chat.all()[api.chat.all().length - 2]?.id ?? '', '🐈', 3);
-    store.add('stress', -9);
-    store.add('relCat', 7);
-    store.add('relTeam', 4);
-    store.add('kpi', -1);
-    await api.wait(1600);
+    await api.wait(1000);
+    api.note('Пельмень лёг на клавиатуру. Вес 7,4 кг. В штатном расписании не значится', 'good');
+    await api.wait(1200);
+    await api.me('жжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжж');
+    await api.wait(800);
+    await api.say('sveta', 'алён у тебя всё норм');
+    await api.wait(600);
+    await api.say('margo', 'Это кот. Абонент поставил 5 звёзд и написал «наконец-то честный ответ».');
+    store.apply({ scales: { stress: -9, relCat: 7, relTeam: 4, kpi: -1, trust: 3 } });
+    await api.wait(1500);
     api.cat(false);
   },
 
   // ── чайник в 04:00
   async tea(api: SceneApi) {
-    glow();
     sfx.cozy();
-    await api.say('sveta', 'чайник', { typing: 600 });
-    await api.wait(600);
-    await api.say('arsen', '+', { typing: 400 });
-    await api.wait(500);
-    await api.say('margo', 'иду', { typing: 500 });
-    await api.wait(900);
-    api.service('04:00 · перерыв 15 минут зафиксирован в системе (п. 7.1)');
-    await api.wait(1600);
-    await api.say('sveta', 'я нашла пакетик с ромашкой за монитором. он там с сентября. рискнём?', {
-      typing: 1700,
-    });
-    await api.wait(900);
-    await api.say('arsen', 'сентябрь это свежий', { typing: 800 });
-    await api.wait(1100);
-    store.add('stress', -11);
-    store.add('relTeam', 7);
-    store.add('kpi', -2);
-    api.toast('Стресс −11. Это больше, чем даёт любая премия', '🍵', 'good');
-  },
-
-  // ── благодарность клиента
-  async thanks(api: SceneApi) {
-    sfx.good();
-    glow();
-    await api.say('dasha', 'Вы не представляете, как вы помогли. Правда.', { typing: 1400 });
+    await api.say('sveta', 'чайник');
+    await api.wait(550);
+    await api.say('arsen', '+');
+    await api.wait(450);
+    await api.say('margo', 'иду');
     await api.wait(800);
-    await api.say('dasha', '', { kind: 'sticker', sticker: '🧸' });
+    api.note('04:00 · перерыв 15 минут зафиксирован в системе (п. 13.1)', 'good');
+    await api.wait(1400);
+    await api.say('sveta', 'я нашла пакетик ромашки за монитором. он там с сентября. рискнём?');
+    await api.wait(800);
+    await api.say('arsen', 'сентябрь это свежий');
+    sfx.sip();
     await api.wait(900);
-    api.service('CSAT: 5 из 5 · комментарий сохранён в карточке оператора');
-    store.add('stress', -8);
-    store.add('trust', 6);
-    store.add('kpi', 2);
+    store.apply({ scales: { stress: -11, relTeam: 7, kpi: -2 } });
+    api.toast('Стресс −11. Больше, чем даёт любая премия', '☕', 'good');
   },
 
-  // ── тишина (самая дешёвая и самая редкая награда)
+  // ── благодарность
+  async thanks(api: SceneApi) {
+    sfx.resolved();
+    await api.say('dasha', 'Вы не представляете, как вы помогли. Правда.');
+    await api.wait(700);
+    await api.say('dasha', 'Я не умею нормально благодарить, поэтому просто: спасибо.');
+    await api.wait(800);
+    api.note('CSAT: 5 из 5 · комментарий сохранён в карточке оператора', 'good');
+    store.apply({ scales: { stress: -8, trust: 6, kpi: 2 } });
+  },
+
+  // ── тишина
   async silence(api: SceneApi) {
     api.service('Очередь пуста');
-    await api.wait(2400);
+    await api.wait(2300);
     api.service('Очередь пуста');
-    await api.wait(2600);
-    await api.say('swallow', 'Алёна, очередь пуста уже 4 минуты. Это редко.', { typing: 1500 });
+    await api.wait(2500);
+    await api.say('swallow', 'Алёна, очередь пуста уже четыре минуты. Это редко.');
+    await api.wait(800);
+    await api.say('swallow', 'Я ничего не буду предлагать. Просто сообщаю.');
+    store.apply({ scales: { stress: -7, relBot: 5 } });
+  },
+
+  // ── окно и промзона
+  async window(api: SceneApi) {
+    api.note('Вы подошли к окну. Это не фиксируется системой: камера 4 туда не достаёт', 'good');
+    await api.wait(1400);
+    await api.say('sveta', 'ты чего встала');
+    await api.wait(700);
+    await api.me('Снег пошёл.');
     await api.wait(900);
-    await api.say('swallow', 'Я не буду ничего предлагать. Просто сообщаю.', { typing: 1400 });
-    store.add('stress', -7);
-    store.add('relBot', 5);
+    await api.say('sveta', 'о');
+    await api.wait(600);
+    await api.say('arsen', 'подтверждаю. снег');
+    await api.wait(700);
+    await api.say('margo', 'Зафиксировала.');
+    store.apply({ scales: { stress: -10, relTeam: 6, weird: -3 } });
   },
 };
-
-function glow(): void {
-  const frame = document.querySelector('.frame') ?? document.body;
-  const g = el('div', 'comfort-glow');
-  frame.appendChild(g);
-  setTimeout(() => {
-    g.style.transition = 'opacity 1.2s';
-    g.style.opacity = '0';
-    setTimeout(() => g.remove(), 1300);
-  }, 4200);
-}

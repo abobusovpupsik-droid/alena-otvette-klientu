@@ -633,6 +633,24 @@
   color: var(--ink-2);
 }
 .boot .minibtn:hover { border-color: var(--cyan); color: var(--cyan); }
+/* обещание нового состава: игра помнит прошлый заход */
+.boot .rostermemo {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  border-left: 3px solid var(--mint);
+  background: rgba(57, 255, 176, 0.05);
+  padding: 10px 14px;
+  margin: 2px 0 18px;
+  max-width: 76ch;
+}
+.boot .rostermemo b {
+  color: var(--mint);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
 .boot .warn {
   font-size: 12.5px;
   line-height: 1.55;

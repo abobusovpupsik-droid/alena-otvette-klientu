@@ -18,6 +18,7 @@ import { habits, type Habit } from '../sim/habits';
 import { cardfile } from '../sim/cardfile';
 import { career, CHALLENGES, RANKS } from '../sim/career';
 import { nightEvents } from '../sim/events';
+import { specialsTonight } from '../sim/generator';
 import type { ScaleId } from '../narrative/types';
 
 function host(): HTMLElement {
@@ -309,7 +310,9 @@ export function openCardFile(): void {
         intro.style.cssText = 'font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:14px';
         intro.innerHTML = rich(
           `Через линию прошло **${cardfile.count()}** ${plural(cardfile.count(), 'человек', 'человека', 'человек')}. ` +
-            'Постоянные возвращаются — помнить их выгодно и по-человечески.',
+            'Постоянные возвращаются — помнить их выгодно и по-человечески. ' +
+            'Остальные приходят по одному разу и больше не повторяются: ' +
+            'в следующей смене будут другие люди, с другими манерами и другими ставками.',
         );
         b.appendChild(intro);
 
@@ -335,12 +338,17 @@ export function openCardFile(): void {
           for (const c of list) {
             const [lab, col] = OUT_LABEL[c.lastOutcome];
             const r = el('div');
-            r.style.cssText = `display:flex;gap:12px;align-items:baseline;padding:8px 11px;margin-bottom:5px;background:var(--panel-2);border-left:3px solid ${col}`;
+            r.style.cssText = `padding:8px 11px;margin-bottom:5px;background:var(--panel-2);border-left:3px solid ${col}`;
             r.innerHTML =
+              `<div style="display:flex;gap:12px;align-items:baseline">` +
               `<span style="font-size:13.5px;font-weight:700;flex:0 0 auto;min-width:150px">${esc(c.name)}</span>` +
               `<span style="font-size:12.5px;color:var(--ink-2);flex:1 1 auto">${esc(c.topic)}</span>` +
               `<span style="font-family:var(--f-mono);font-size:10.5px;color:${col};flex:0 0 auto">${esc(lab)}</span>` +
-              `<span style="font-family:var(--f-mono);font-size:10.5px;color:var(--ink-3);flex:0 0 auto">${c.visits > 1 ? `×${c.visits} · ` : ''}ночь ${c.lastNight}</span>`;
+              `<span style="font-family:var(--f-mono);font-size:10.5px;color:var(--ink-3);flex:0 0 auto">${c.visits > 1 ? `×${c.visits} · ` : ''}ночь ${c.lastNight}</span>` +
+              `</div>` +
+              (c.trait
+                ? `<div style="font-size:12px;color:var(--ink-3);margin-top:3px;line-height:1.5">${esc(c.trait)}</div>`
+                : '');
             b.appendChild(r);
           }
         };
@@ -644,6 +652,14 @@ export function showNightReport(pay: ShiftPay, rent: number, last: boolean, next
       for (const [k, v, cls] of rows) {
         const r = el('div', 'srow');
         r.innerHTML = `<span class="k">${esc(k)}</span><span class="v ${cls ?? ''}">${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+      const spec = specialsTonight();
+      if (spec.length) {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k">Чем запомнится</span><span class="v">${esc(
+          spec.map((s) => s.title).join(', '),
+        )}</span>`;
         b.appendChild(r);
       }
       const gap = el('div');

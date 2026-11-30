@@ -17,6 +17,8 @@ export interface CardEntry {
   lastOutcome: ClientOutcome;
   lastNight: number;
   regular: boolean;
+  /** одна строка про человека: какой он и что было на кону */
+  trait?: string;
 }
 
 const KEY = 'alena.cardfile.v1';
@@ -41,13 +43,21 @@ class CardFile {
     }
   }
 
-  note(id: string, name: string, topic: string, outcome: ClientOutcome, regular: boolean): void {
+  note(
+    id: string,
+    name: string,
+    topic: string,
+    outcome: ClientOutcome,
+    regular: boolean,
+    trait?: string,
+  ): void {
     const ex = this.cards.find((c) => c.id === id);
     if (ex) {
       ex.visits++;
       ex.lastOutcome = outcome;
       ex.lastNight = store.s.shift;
       ex.topic = topic;
+      if (trait) ex.trait = trait;
     } else {
       this.cards.push({
         id,
@@ -57,6 +67,7 @@ class CardFile {
         lastOutcome: outcome,
         lastNight: store.s.shift,
         regular,
+        trait,
       });
     }
     this.save();

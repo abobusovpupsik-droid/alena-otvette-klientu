@@ -13,6 +13,8 @@
 import { store } from '../engine/state';
 import type { Rng } from '../engine/rng';
 import { career } from './career';
+import { pickDistinct } from './bag';
+import { roster } from './roster';
 
 export interface NightEvent {
   id: string;
@@ -246,14 +248,14 @@ class NightEvents {
     this.current = [];
     if (night === 1) return this.current; // первая ночь без сюрпризов
     const pool = EVENTS.filter((e) => (e.fromNight ?? 1) <= night);
-    const bag: NightEvent[] = [];
-    for (const e of pool) for (let i = 0; i < (e.weight ?? 5); i++) bag.push(e);
-    const first = rng.pick(bag);
-    this.current.push(first);
-    // с пятой ночи иногда два события сразу
-    if ((night >= 5 && rng.chance(0.38)) || career.doubleEvents()) {
-      const second = rng.pick(bag.filter((e) => e.id !== first.id));
-      if (second) this.current.push(second);
+    // происшествия прошлого прогона в отводе: вторая неделя не повторяет первую
+    const want = (night >= 5 && rng.chance(0.38)) || career.doubleEvents() ? 2 : 1;
+    const picked = pickDistinct(rng, pool, want, (e) => e.id, roster.banned('event'), (e) =>
+      Math.round((e.weight ?? 5) * (roster.cooling('event').has(e.id) ? 0.4 : 1) * 2),
+    );
+    for (const e of picked) {
+      this.current.push(e);
+      roster.mark('event', e.id);
     }
     for (const e of this.current) {
       for (const [k, v] of Object.entries(e.onStart ?? {}))

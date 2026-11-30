@@ -15,7 +15,7 @@ import { ALL_DIALOGUES, dialoguesForNight } from '../src/narrative/script/index'
 import { ENDINGS, EPILOGUES, TOTAL_ENDINGS } from '../src/narrative/endings';
 import { Codex } from '../src/narrative/codex';
 import { CHAPTERS, ADVICE_MAP, SELF_WRITTEN } from '../src/data/codex';
-import { ARCHETYPES, QUIRKS, WEIRD_LINES } from '../src/data/archetypes';
+import { QUIRKS, WEIRD_LINES } from '../src/data/archetypes';
 import { PROBLEMS, SYMPTOMS } from '../src/data/problems';
 import { TOOLS } from '../src/sim/tools';
 import { career, CHALLENGES, RANKS } from '../src/sim/career';
@@ -25,7 +25,12 @@ import { HORROR_SCENES } from '../src/horror/triggers';
 import { COMFORT_SCENES } from '../src/comfort/scenes';
 import { CLIENTS } from '../src/data/clients';
 import { SCALE_META, SCALE_ORDER, initialScales } from '../src/narrative/scales';
-import { generateTicket, ticketsForNight } from '../src/sim/generator';
+import { beginNightPool, generateTicket, ticketsForNight } from '../src/sim/generator';
+import { roster } from '../src/sim/roster';
+import { Bag } from '../src/sim/bag';
+import { personaSpace } from '../src/sim/persona';
+import { COMPS, CRACKS, gendered, hasGenderMarks, HOOKS, STAKES, TELLS, TEMPERS, VOICES } from '../src/data/personas';
+import { SPECIALS, specialsForNight } from '../src/sim/specials';
 import { Rng } from '../src/engine/rng';
 import { store } from '../src/engine/state';
 import { WIN_BANK, WIN_WEIRD } from '../src/ui/windows';
@@ -164,7 +169,6 @@ for (const d of ALL_DIALOGUES)
 // ═══════════════════ 4. процедурные обращения решаемы
 
 group('4. Диагностика');
-check(`архетипов ≥ 8`, ARCHETYPES.length >= 8, String(ARCHETYPES.length));
 check(`неисправностей ≥ 20`, PROBLEMS.length >= 20, String(PROBLEMS.length));
 check(`причуд ≥ 15`, QUIRKS.length >= 15, String(QUIRKS.length));
 check(`странных реплик ≥ 5`, WEIRD_LINES.length >= 5, String(WEIRD_LINES.length));
@@ -241,9 +245,197 @@ console.log(`  проверено сгенерированных обращен�
 const probeDiff = PROBLEMS.filter((p) => p.signals.line).length;
 check('у большинства неисправностей «ЛИНИЯ» что-то показывает', probeDiff >= PROBLEMS.length * 0.7, String(probeDiff));
 
+beginNightPool(new Rng(4242), 3);
 const a1 = generateTicket(new Rng(4242), 3, 1);
+beginNightPool(new Rng(4242), 3);
 const a2 = generateTicket(new Rng(4242), 3, 1);
 check('генератор детерминирован по сиду', JSON.stringify(a1.opening) === JSON.stringify(a2.opening));
+
+// ═══════════════════ 4b. состав смены не повторяется
+
+group('4b. Состав смены');
+
+check(`манер речи ≥ 12`, VOICES.length >= 12, String(VOICES.length));
+check(`характеров ≥ 10`, TEMPERS.length >= 10, String(TEMPERS.length));
+check(`обстоятельств ≥ 14`, STAKES.length >= 14, String(STAKES.length));
+check(`уровней знаний ≥ 4`, COMPS.length >= 4, String(COMPS.length));
+check(`присказок ≥ 12`, TELLS.length >= 12, String(TELLS.length));
+check(`личных деталей ≥ 20`, HOOKS.length >= 20, String(HOOKS.length));
+check(
+  `различимых людей ≥ 8000`,
+  personaSpace() >= 8000,
+  personaSpace().toLocaleString('ru-RU'),
+);
+console.log(`  пространство персонажей: ${personaSpace().toLocaleString('ru-RU')} сочетаний осей`);
+
+const PROBE_LINE = 'Интернет не работает уже третий час, я проверил роутер.';
+for (const v of VOICES) {
+  check(`манера ${v.id}: есть приветствие, благодарность и отказ`, v.greet.length >= 2 && v.thanks.length >= 2 && v.angry.length >= 2);
+  const sample = v.apply(PROBE_LINE);
+  check(`манера ${v.id}: преобразование не ломает строку`, sample.length > 10, sample.slice(0, 40));
+}
+// «закрой подписи»: если две манеры дают одну строку, одна из них лишняя
+let voiceClashes = 0;
+for (let a = 0; a < VOICES.length; a++)
+  for (let b3 = a + 1; b3 < VOICES.length; b3++) {
+    const sa = VOICES[a].apply(PROBE_LINE);
+    const sb = VOICES[b3].apply(PROBE_LINE);
+    const same = sa === sb && VOICES[a].greet[0] === VOICES[b3].greet[0];
+    if (same) voiceClashes++;
+    check(`${VOICES[a].id} ↔ ${VOICES[b3].id}: речь различима без подписи`, !same);
+  }
+check('ни одна пара манер не звучит одинаково', voiceClashes === 0, String(voiceClashes));
+
+// трещина обязана существовать для каждого нрава и противоречить ему
+check(`трещин ≥ 10`, CRACKS.length >= 10, String(CRACKS.length));
+for (const tp of TEMPERS) {
+  const fit = CRACKS.filter((c) => c.forTemper.includes(tp.id));
+  check(`нрав ${tp.id}: есть противоречие под давлением`, fit.length >= 1, String(fit.length));
+}
+for (const c of CRACKS) {
+  check(`трещина ${c.id}: реплика длиннее тридцати знаков`, c.line.length > 30);
+  check(`трещина ${c.id}: что-то меняет`, c.trust !== 0 || c.patience !== 0);
+}
+for (const tp of TEMPERS) {
+  check(`нрав ${tp.id}: ≥ 3 реплики`, tp.filler.length >= 3);
+  check(`нрав ${tp.id}: терпение в разумных рамках`, tp.patience >= 50 && tp.patience <= 160, String(tp.patience));
+  check(`нрав ${tp.id}: расход терпения 0.5–2`, tp.drain >= 0.5 && tp.drain <= 2, String(tp.drain));
+}
+// нажим должен работать по-разному: иначе ось ничего не меняет
+check('есть нравы, на которых нажим помогает', TEMPERS.filter((t2) => t2.press > 1).length >= 2);
+check('есть нравы, на которых нажим всё рушит', TEMPERS.filter((t2) => t2.press < 0).length >= 3);
+check('есть нравы, с которыми тепло окупается', TEMPERS.filter((t2) => t2.warmth >= 1.2).length >= 4);
+for (const st2 of STAKES) {
+  check(`ставка ${st2.id}: ≥ 2 формулировки`, st2.lines.length >= 2);
+  check(`ставка ${st2.id}: множители в рамках`, st2.patienceMul >= 0.5 && st2.patienceMul <= 2 && st2.payMul >= 0.5 && st2.payMul <= 2);
+}
+// уровень знаний обязан менять правила, а не только слова
+check('есть абонент, чьим показаниям нельзя верить', COMPS.some((c2) => c2.fog >= 0.7));
+check('есть абонент, чьим показаниям можно верить', COMPS.some((c2) => c2.fog <= 0.1));
+
+// ── род: женщина не должна говорить о себе в мужском роде
+check('разметка рода разворачивается в мужскую форму', gendered('я переехал{|а} сюда', false) === 'я переехал сюда');
+check('разметка рода разворачивается в женскую форму', gendered('я переехал{|а} сюда', true) === 'я переехала сюда');
+check('разметка с заменой корня работает', gendered('я вы{шел|шла} на пенсию', true) === 'я вышла на пенсию');
+check('строка без разметки не меняется', gendered('интернета нет', true) === 'интернета нет');
+
+const GENDER_CORPUS: [string, string[]][] = [
+  ['привычки нрава', TEMPERS.flatMap((t3) => t3.filler)],
+  ['обстоятельства', STAKES.flatMap((s3) => s3.lines)],
+  ['непонимание', COMPS.flatMap((c3) => c3.confuse.concat(c3.tip ?? []))],
+  ['трещины', CRACKS.map((c3) => c3.line)],
+  ['детали жизни', HOOKS],
+  ['приветствия', VOICES.flatMap((v2) => v2.greet.concat(v2.thanks, v2.angry))],
+  ['причуды', QUIRKS],
+  ['особые звонки', SPECIALS.flatMap((s3) => s3.intro)],
+];
+for (const [label, lines] of GENDER_CORPUS) {
+  for (const l of lines) {
+    for (const f of [false, true]) {
+      const out = gendered(l, f);
+      check(`${label}: разметка снята полностью`, !hasGenderMarks(out), out.slice(0, 50));
+    }
+  }
+}
+// и ни одна реплика, уходящая игроку, не содержит фигурных скобок
+let markLeaks = 0;
+roster.wipe();
+roster.beginRun(90210);
+for (let seed = 1; seed <= 150; seed++) {
+  const rng = new Rng(seed * 2654435761);
+  const night = (seed % NIGHTS) + 1;
+  beginNightPool(rng, night);
+  const t3 = generateTicket(rng, night, seed);
+  const all = t3.opening.concat(t3.thanks, t3.angry, t3.shrug, t3.hook, t3.persona.crack.line);
+  for (const line of all) if (line.includes('{') || line.includes('}')) markLeaks++;
+}
+roster.endRun();
+roster.wipe();
+check('ни в одной сгенерированной реплике не осталось разметки', markLeaks === 0, String(markLeaks));
+
+// ── главное: два прогона подряд не дают одних и тех же людей
+function simulateRun(seedBase: number, nights = 4): { personas: Set<string>; names: Set<string>; problems: Set<string> } {
+  const personas = new Set<string>();
+  const names = new Set<string>();
+  const problems = new Set<string>();
+  roster.beginRun(seedBase);
+  for (let n = 1; n <= nights; n++) {
+    const rng = new Rng(seedBase + n * 104729);
+    beginNightPool(rng, n);
+    for (let i = 0; i < 6; i++) {
+      const t2 = generateTicket(rng, n, i);
+      personas.add(t2.persona.key);
+      names.add(t2.name);
+      problems.add(t2.problem.id);
+    }
+  }
+  roster.endRun();
+  return { personas, names, problems };
+}
+
+const runA = simulateRun(1001);
+const runB = simulateRun(2002);
+const runC = simulateRun(3003);
+
+const sharedPersona = [...runB.personas].filter((k) => runA.personas.has(k));
+const sharedNames = [...runB.names].filter((k) => runA.names.has(k));
+check(
+  'второй прогон не повторяет ни одного человека первого',
+  sharedPersona.length === 0,
+  sharedPersona.slice(0, 3).join(', ') || 'совпадений нет',
+);
+check(
+  'второй прогон не повторяет ни одного имени первого',
+  sharedNames.length === 0,
+  sharedNames.slice(0, 3).join(', ') || 'совпадений нет',
+);
+const sharedBC = [...runC.personas].filter((k) => runB.personas.has(k));
+check(
+  'третий прогон не повторяет второй',
+  sharedBC.length === 0,
+  sharedBC.slice(0, 3).join(', ') || 'совпадений нет',
+);
+console.log(
+  `  прогон A: ${runA.personas.size} человек · B: ${runB.personas.size} · C: ${runC.personas.size}; ` +
+    `пересечение A∩B: ${sharedPersona.length}, B∩C: ${sharedBC.length}`,
+);
+// неисправности тоже должны смениться, но тут пул конечный — требуем сдвиг, не ноль
+const probOverlap = [...runB.problems].filter((p) => runA.problems.has(p)).length;
+check(
+  'набор неисправностей второго прогона заметно другой',
+  probOverlap <= Math.ceil(runA.problems.size * 0.5),
+  `${probOverlap} из ${runA.problems.size}`,
+);
+
+// внутри одной ночи люди тоже не повторяются
+roster.wipe();
+roster.beginRun(777);
+const oneNight = new Set<string>();
+const rngN = new Rng(555);
+beginNightPool(rngN, 5);
+for (let i = 0; i < 8; i++) oneNight.add(generateTicket(rngN, 5, i).persona.key);
+check('в одной ночи 8 обращений дают 8 разных людей', oneNight.size === 8, String(oneNight.size));
+roster.endRun();
+roster.wipe();
+
+// мешок без возврата: 7 заходов по 7 элементов не дают засух
+const testBag = new Bag([1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: String(n) })), { key: (x) => x.id });
+const drawn: string[] = [];
+const bagRng = new Rng(31337);
+for (let i = 0; i < 7; i++) drawn.push(testBag.take(bagRng)!.id);
+check('мешок без возврата выдаёт все 7 значений за 7 заходов', new Set(drawn).size === 7, drawn.join(''));
+
+// особые звонки
+check(`особых звонков ≥ 10`, SPECIALS.length >= 10, String(SPECIALS.length));
+for (const sp2 of SPECIALS) {
+  check(`особый ${sp2.id}: меняет хотя бы одно правило`, Object.keys(sp2.rules).length >= 1);
+  check(`особый ${sp2.id}: есть реплики завязки`, sp2.intro.length >= 2);
+  check(`особый ${sp2.id}: название для разбора`, sp2.title.length >= 4);
+}
+const ruleKeys = new Set(SPECIALS.flatMap((s2) => Object.keys(s2.rules)));
+check('особые звонки ломают ≥ 8 разных правил', ruleKeys.size >= 8, String(ruleKeys.size));
+check('первая ночь без особых звонков', specialsForNight(1) === 0);
+check('к седьмой ночи особых больше', specialsForNight(7) >= 2, String(specialsForNight(7)));
 
 // ═══════════════════ 5. Свод правил
 

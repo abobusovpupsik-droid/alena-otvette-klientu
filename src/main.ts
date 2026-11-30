@@ -18,6 +18,10 @@ import { TOTAL_ENDINGS } from './narrative/endings';
 import { notebook } from './sim/notebook';
 import { habits } from './sim/habits';
 import { career, RANKS } from './sim/career';
+import { roster } from './sim/roster';
+import { describePersona, personaSpace } from './sim/persona';
+import { beginNightPool, generateTicket } from './sim/generator';
+import { cardfile } from './sim/cardfile';
 import { bus } from './engine/bus';
 import type { Difficulty } from './narrative/types';
 
@@ -127,6 +131,7 @@ async function boot(): Promise<void> {
   store.s.ngPlus = runs.length;
   career.load();
   notebook.load();
+  roster.load();
 
   const screen = el('div', 'boot');
   let diff: Difficulty = store.settings.difficulty;
@@ -146,12 +151,20 @@ async function boot(): Promise<void> {
     const lead = el('div', 'lead');
     lead.innerHTML =
       'Семь ночей на линии «Ласточка Телеком». Слева — рабочий терминал и очередь. ' +
-      'Справа — <b>Свод правил внутреннего распорядка</b>: 13 глав, 52 статьи, несколько опечатанных разделов ' +
+      'Справа — <b>Свод правил внутреннего распорядка</b>: 13 глав, 21 статья, 75 пунктов, несколько опечатанных разделов ' +
       'и таблицы, без которых половину обращений не решить. Свод противоречит сам себе. ' +
       'К пятой ночи он начинает дописывать себя.<br><br>' +
       `Вам никто не подскажет, какой ответ правильный. <b>${TOTAL_ENDINGS} финалов</b> ` +
       'собираются из того, что вы сделали, а не из того, что выбрали в конце.';
     inner.append(h1, tag, lead);
+
+    // игра помнит прошлый заход и обещает не повторяться
+    const memo = roster.summary();
+    if (memo) {
+      const m = el('div', 'rostermemo');
+      m.innerHTML = `<b>Состав смены.</b> ${esc(memo)}. Люди на линии собираются заново: манера речи, нрав, что у них стоит на кону и насколько они разбираются — ${personaSpace().toLocaleString('ru-RU')} различимых сочетаний.`;
+      inner.appendChild(m);
+    }
 
     const diffs: [Difficulty, string, string][] = [
       ['cozy', 'Спокойная', 'Люди терпеливее, наказания мягче, ночь длиннее на ошибку.'],
@@ -262,7 +275,10 @@ async function boot(): Promise<void> {
       await clearSave();
       career.rank = rank;
       career.mode = mode;
-      store.reset(mode === 'daily' ? dailySeed() : seed, diff, { runs, ngPlus: runs.length });
+      const useSeed = mode === 'daily' ? dailySeed() : seed;
+      // смена дня у всех одинаковая — отвод прошлого прогона её бы сломал
+      if (mode !== 'daily') roster.beginRun(useSeed);
+      store.reset(useSeed, diff, { runs, ngPlus: runs.length });
       codex.reset();
       habits.reset();
       syncWeirdClass();
@@ -279,6 +295,7 @@ async function boot(): Promise<void> {
         startTrack();
         const ok = await loadGame();
         if (!ok) return;
+        roster.beginRun(store.s.seed);
         store.s.runs = runs;
         store.s.ngPlus = runs.length;
         codex.reset();
@@ -329,7 +346,9 @@ window.addEventListener('keydown', unlock);
 
 // отладочный мост (используется визуальным QA)
 (window as unknown as Record<string, unknown>).__alena = {
-  store, director, codex, notebook, habits, career, bus, openNotebook, openChallenges, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
+  store, director, codex, notebook, habits, career, bus, roster, cardfile,
+  gen: { beginNightPool, generateTicket, describePersona },
+  openNotebook, openChallenges, openCardFile, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
 };
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

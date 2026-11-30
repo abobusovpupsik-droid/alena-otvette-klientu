@@ -12,6 +12,7 @@
  */
 import { store } from '../engine/state';
 import { bus, EV } from '../engine/bus';
+import { roster } from './roster';
 
 export type HabitKind = 'good' | 'trade' | 'odd';
 
@@ -252,15 +253,22 @@ class Habits {
     // одна «ровная», одна «с подвохом», одна любая — чтобы выбор был настоящим
     const byKind = (k: HabitKind): Habit[] => pool.filter((h) => h.kind === k);
     const picked: Habit[] = [];
+    // карточки прошлого прогона уходят в конец очереди: новая неделя —
+    // новый набор, иначе игрок каждый раз собирает одну и ту же Алёну
+    const banned = roster.banned('habit');
     const takeFrom = (arr: Habit[]): void => {
       const free = arr.filter((h) => !picked.includes(h));
-      if (free.length) picked.push(rng.pick(free));
+      if (!free.length) return;
+      const fresh = free.filter((h) => !banned.has(h.id));
+      picked.push(rng.pick(fresh.length ? fresh : free));
     };
     takeFrom(byKind('good'));
     takeFrom(byKind('trade'));
     takeFrom(pool);
     while (picked.length < 3) takeFrom(pool);
-    return picked.slice(0, 3);
+    const out = picked.slice(0, 3);
+    for (const h of out) roster.mark('habit', h.id);
+    return out;
   }
 
   // ─────────── влияние на правила

@@ -20,7 +20,7 @@ import { career, CHALLENGES, RANKS } from '../sim/career';
 import { nightEvents } from '../sim/events';
 import { specialsTonight } from '../sim/generator';
 import { dial } from '../sim/stations';
-import { approach, type Approach } from '../sim/approach';
+import { approach, type Approach, type Duo } from '../sim/approach';
 import type { ScaleId } from '../narrative/types';
 
 function host(): HTMLElement {
@@ -573,18 +573,37 @@ const KIND_COLOR: Record<Habit['kind'], string> = {
 // ═══════════════════════ ночной эфир
 
 /** Настройка приёмника на ночь: один выбор, который держится до утра. */
-export function showStationPick(night: number, onPick: () => void): void {
+export function showStationPick(
+  night: number,
+  onPick: () => void,
+  peek?: { queue: number; events: string[]; hint: string },
+): void {
   const list = dial.available(night);
   const n = sheet(
     'На что настроить приёмник',
     (b) => {
       const intro = el('div');
-      intro.style.cssText = 'font-size:13.5px;color:var(--ink-2);line-height:1.6;margin-bottom:16px';
+      intro.style.cssText = 'font-size:13.5px;color:var(--ink-2);line-height:1.6;margin-bottom:14px';
       intro.innerHTML = rich(
         'Приёмник на столе ловит четыре с половиной станции. **До утра менять нельзя** — ' +
           'ручка разболтана, тронешь и потеряешь. Выбирайте, под что работать.',
       );
       b.appendChild(intro);
+
+      // выбор вслепую — плохой выбор. Сначала даём заглянуть в зал
+      if (peek) {
+        const pk = el('div');
+        pk.style.cssText =
+          'font-size:12.5px;color:var(--ink-2);line-height:1.65;border-left:3px solid var(--cyan);' +
+          'background:rgba(25,227,255,.05);padding:9px 13px;margin-bottom:16px';
+        const ev = peek.events.length
+          ? `В ленте уже висит: <b>${esc(peek.events.join(' · ').toLowerCase())}</b>. `
+          : 'В ленте пока пусто. ';
+        pk.innerHTML =
+          `<b style="font-family:var(--f-mono);font-size:10.5px;letter-spacing:1px;color:var(--cyan)">ВЗГЛЯД В ЗАЛ</b><br>` +
+          `В очереди <b>${peek.queue}</b>. ${ev}${esc(peek.hint)}`;
+        b.appendChild(pk);
+      }
 
       const grid = el('div');
       grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px';
@@ -661,6 +680,123 @@ export function showApproach(a: Approach, onDone: () => void): void {
       b.appendChild(go);
     },
     [{ label: 'перекур', on: true, go: () => undefined }],
+    false,
+  );
+  host().appendChild(n);
+}
+
+/** Связка двух манер: отдельная редкая награда за вклад сразу в две стороны. */
+export function showDuo(d: Duo, onDone: () => void): void {
+  const n = sheet(
+    'Света, половина пятого',
+    (b) => {
+      const quote = el('div');
+      quote.style.cssText =
+        'font-size:15px;line-height:1.7;color:var(--ink);border-left:3px solid var(--mint);padding:12px 16px;background:var(--panel-2);margin-bottom:18px';
+      quote.textContent = d.named;
+      b.appendChild(quote);
+
+      const head = el('div');
+      head.style.cssText =
+        'font-family:var(--f-mono);font-size:10.5px;letter-spacing:2px;color:var(--mint);text-transform:uppercase;margin-bottom:6px';
+      head.textContent = 'сошлось';
+      b.appendChild(head);
+
+      const nm = el('div');
+      nm.style.cssText = 'font-size:26px;font-weight:800;letter-spacing:-0.5px;margin-bottom:14px';
+      nm.textContent = `«${d.name}»`;
+      b.appendChild(nm);
+
+      for (const [k, v, col] of [
+        ['+', d.gift, 'var(--mint)'],
+        ['−', d.cost, 'var(--blood)'],
+      ] as [string, string, string][]) {
+        const r = el('div');
+        r.style.cssText = 'display:flex;gap:10px;font-size:13.5px;line-height:1.6;color:var(--ink-2);margin-bottom:7px';
+        r.innerHTML = `<span style="color:${col};font-family:var(--f-mono);font-weight:700">${k}</span><span>${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+
+      const tail = el('div');
+      tail.style.cssText = 'margin-top:16px;font-size:12.5px;color:var(--ink-3);line-height:1.6';
+      tail.textContent =
+        'Связка не складывается из «понемногу отовсюду» — нужен настоящий вклад в обе стороны. Поэтому у большинства её не бывает.';
+      b.appendChild(tail);
+
+      const go = el('button', 'bigbtn');
+      go.textContent = 'Дальше';
+      go.style.marginTop = '18px';
+      go.onclick = () => {
+        sfx.resolved();
+        n.remove();
+        onDone();
+      };
+      b.appendChild(go);
+    },
+    [{ label: 'связка', on: true, go: () => undefined }],
+    false,
+  );
+  host().appendChild(n);
+}
+
+/**
+ * Переучивание. Если последняя ночь прошла против вашей манеры, Света
+ * это замечает и предлагает снять подход. Один раз за прогон и не даром:
+ * вся накопленная репутация манеры обнуляется.
+ */
+export function showRetrain(from: Approach, to: Approach, onDone: (take: boolean) => void): void {
+  const n = sheet(
+    'Света, у автомата',
+    (b) => {
+      const quote = el('div');
+      quote.style.cssText =
+        'font-size:15px;line-height:1.7;color:var(--ink);border-left:3px solid var(--amber,#ffb02e);padding:12px 16px;background:var(--panel-2);margin-bottom:18px';
+      quote.textContent =
+        `Слушай. Ты всю неделю работала «${from.name.toLowerCase()}», а эту ночь — совсем иначе. ` +
+        'Я такое видела. Либо ты устала, либо поняла что-то. Если второе — я могу переписать тебе карточку в графике. Один раз. Больше не приду с этим.';
+      b.appendChild(quote);
+
+      const rows: [string, string][] = [
+        ['было', from.name],
+        ['станет', to.name],
+      ];
+      for (const [k, v] of rows) {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+
+      const warn = el('div');
+      warn.style.cssText =
+        'margin-top:14px;font-size:13px;color:var(--ink-2);line-height:1.6;border:1px solid rgba(255,45,120,.35);background:rgba(255,45,120,.06);padding:10px 13px';
+      warn.innerHTML = rich(
+        '**Чем платите.** Всё, что вы наработали прежней манерой, обнуляется: счёт начинается заново, ' +
+          'накопленный хвост ошибок списывается вместе с ним, а пункт Свода, который вам открылся, ' +
+          'вычёркивается — и на место него не придёт новый до конца недели. Связка двух манер после ' +
+          'переучивания уже не сложится.',
+      );
+      b.appendChild(warn);
+
+      const row = el('div', 'boot-row');
+      row.style.marginTop = '18px';
+      const yes = el('button', 'bigbtn');
+      yes.textContent = `Переписать на «${to.name}»`;
+      yes.onclick = () => {
+        sfx.resolved();
+        n.remove();
+        onDone(true);
+      };
+      const no = el('button', 'bigbtn ghost');
+      no.textContent = 'Оставить как есть';
+      no.onclick = () => {
+        sfx.click();
+        n.remove();
+        onDone(false);
+      };
+      row.append(yes, no);
+      b.appendChild(row);
+    },
+    [{ label: 'переучивание', on: true, go: () => undefined }],
     false,
   );
   host().appendChild(n);

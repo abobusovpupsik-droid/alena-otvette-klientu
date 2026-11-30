@@ -179,14 +179,25 @@ class Store {
     const before = this.s.scales[id];
     const after = clampScale(id, before + d);
     this.s.scales[id] = after;
+    this.markThresholds(id, after);
     if (after !== before) bus.emit(EV.scaleChanged, { id, before, after, d: after - before });
     return after - before;
+  }
+
+  /**
+   * Пороги, после которых в Своде проступают пункты. Живут здесь, а не в
+   * слое отрисовки: открытие документа не должно зависеть от того,
+   * обновился ли экран.
+   */
+  private markThresholds(id: ScaleId, v: number): void {
+    if (id === 'weird' && v >= 50) this.flag('weird50');
   }
 
   set(id: ScaleId, v: number) {
     const before = this.s.scales[id];
     const after = clampScale(id, v);
     this.s.scales[id] = after;
+    this.markThresholds(id, after);
     if (after !== before) bus.emit(EV.scaleChanged, { id, before, after, d: after - before });
   }
 

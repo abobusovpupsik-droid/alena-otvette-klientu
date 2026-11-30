@@ -383,6 +383,8 @@ export class Terminal {
     tools: { id: string; name: string; hint: string; cost: number; used?: boolean; disabled?: boolean; onUse: () => void }[];
     talk: { label: string; onUse: () => void }[];
     answer: { label: string; onUse: () => void };
+    /** передать обращение старшему — тихий выход из разговора */
+    pass?: { label: string; hint: string; onUse: () => void };
     suspects: number;
   }): void {
     clear(this.replyBody);
@@ -417,6 +419,16 @@ export class Terminal {
         t.onUse();
       };
       talkRow.appendChild(b);
+    }
+
+    if (o.pass) {
+      const p = el('button', 'cons-pass');
+      p.innerHTML = `<span>${esc(o.pass.label)}</span><span class="cp-h">${esc(o.pass.hint)}</span>`;
+      p.onclick = () => {
+        sfx.click();
+        o.pass?.onUse();
+      };
+      talkRow.appendChild(p);
     }
 
     const ans = el('button', 'cons-answer', esc(o.answer.label));

@@ -13,7 +13,7 @@ import { Director, NIGHT_TITLES, TOTAL_NIGHTS } from './engine/director';
 import { codex } from './narrative/codex';
 import { syncWeirdClass } from './horror/glitch';
 import { randomSeed, dailySeed, seedFromString } from './engine/rng';
-import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, openChallenges, showHabitPick } from './ui/panels';
+import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, openChallenges, showHabitPick, showDuo, showRetrain, showApproach } from './ui/panels';
 import { TOTAL_ENDINGS } from './narrative/endings';
 import { notebook } from './sim/notebook';
 import { habits } from './sim/habits';
@@ -22,7 +22,10 @@ import { roster } from './sim/roster';
 import { approach } from './sim/approach';
 import { dial } from './sim/stations';
 import { ideas } from './sim/ideas';
-import { describePersona, personaSpace } from './sim/persona';
+import { describePersona, makePersona, personaSpace } from './sim/persona';
+import { pickTalk } from './sim/talkpick';
+import { COMFORT_SCENES } from './comfort/scenes';
+import { WIN_BANK } from './ui/windows';
 import { beginNightPool, generateTicket } from './sim/generator';
 import { cardfile } from './sim/cardfile';
 import { bus } from './engine/bus';
@@ -353,7 +356,11 @@ window.addEventListener('keydown', unlock);
 (window as unknown as Record<string, unknown>).__alena = {
   store, director, codex, notebook, habits, career, bus, roster, cardfile,
   gen: { beginNightPool, generateTicket, describePersona },
-  approach, dial, ideas,
+  approach, dial, ideas, makePersona,
+  talk: { pickTalk },
+  panels: { showDuo, showRetrain, showApproach },
+  comfort: COMFORT_SCENES,
+  windows: WIN_BANK,
   openNotebook, openChallenges, openCardFile, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
 };
 

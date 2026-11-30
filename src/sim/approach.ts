@@ -44,6 +44,10 @@ export interface Tally {
   cash: number;
   /** нажим на абонента */
   press: number;
+  /** объяснила ход мысли */
+  explained: number;
+  /** призналась, что не знает */
+  admitted: number;
   /** всего обращений */
   handled: number;
 }
@@ -60,6 +64,8 @@ export function emptyTally(): Tally {
     dropped: 0,
     cash: 0,
     press: 0,
+    explained: 0,
+    admitted: 0,
     handled: 0,
   };
 }
@@ -122,7 +128,7 @@ export const APPROACHES: Approach[] = [
     horror: ['codex_authorship', 'codex_roster'],
     clause: '34.1',
     flag: 'app.codex',
-    score: (t) => per(t.codexOpens, t) * 1.4 + per(t.byBook, t) * 1.1,
+    score: (t) => per(t.codexOpens, t) * 1.4 + per(t.byBook, t) * 1.1 + per(t.explained, t) * 0.6,
   },
   {
     id: 'human',
@@ -135,7 +141,7 @@ export const APPROACHES: Approach[] = [
     horror: ['human_queue', 'human_voice'],
     clause: '34.2',
     flag: 'app.human',
-    score: (t) => per(t.warm, t) * 1.2 + per(t.hooks, t) * 1.6,
+    score: (t) => per(t.warm, t) * 1.2 + per(t.hooks, t) * 1.6 + per(t.admitted, t) * 0.9 + per(t.explained, t) * 0.4,
   },
   {
     id: 'fast',
@@ -178,6 +184,132 @@ export const APPROACHES: Approach[] = [
   },
 ];
 
+
+// ─────────────────────────────────────────── сдвоенные подходы
+
+/**
+ * Связка двух манер.
+ *
+ * Приём из роглайтов: отдельная редкая награда, которая появляется только
+ * если игрок всерьёз вложился сразу в две стороны. Смысл её не в том,
+ * чтобы сложить два бонуса, а в том, чтобы **связать две механики в одну
+ * новую** и тем самым завершить сборку. Случайное смешивание по-прежнему
+ * не даёт ничего — связка требует настоящего вклада в обе оси.
+ *
+ * Связка открывается на четвёртой ночи поверх основного подхода.
+ */
+export interface Duo {
+  id: string;
+  name: string;
+  /** какие две манеры должны сойтись */
+  pair: [ApproachId, ApproachId];
+  /** как это замечает Света */
+  named: string;
+  /** одно новое правило, а не два старых */
+  gift: string;
+  cost: string;
+  rules: ApproachRules & {
+    /** «Переводчик»: регламент уходит человеческими словами */
+    translate?: boolean;
+    /** «На чутьё»: можно отвечать без проверок, если доверие высокое */
+    hunch?: number;
+    /** «Архивариус»: передача старшему ничего не стоит */
+    freeEscalate?: boolean;
+    /** «Конвейер»: деньги предлагают чаще */
+    cashRate?: number;
+    /** «Свои люди»: постоянные платят лично */
+    patronage?: number;
+    /** «Диспетчер»: видно, сколько подозреваемых осталось на самом деле */
+    xray?: boolean;
+  };
+  flag: string;
+}
+
+/**
+ * Насколько человек вложился в каждую манеру. Одна мера на подход —
+ * иначе связка начинает считать вклад не в ту сторону.
+ */
+export const COMMIT: Record<ApproachId, (t: Tally) => number> = {
+  codex: (t) => per(t.codexOpens + t.byBook, t),
+  human: (t) => per(t.warm + t.hooks + t.admitted + t.explained * 0.5, t),
+  fast: (t) => per(t.snap, t),
+  quiet: (t) => per(t.dodge + t.dropped * 0.5, t),
+  self: (t) => per(t.cash * 4, t),
+};
+
+export const DUOS: Duo[] = [
+  {
+    id: 'translator',
+    name: 'Переводчик',
+    pair: ['codex', 'human'],
+    named:
+      'Ты единственная тут, кто читает свод и при этом разговаривает как человек. Обычно или одно, или другое. Из тебя вышел бы хороший переводчик — с канцелярского на русский.',
+    gift: 'регламент уходит абоненту твоими словами, и за это благодарят',
+    cost: 'отдел качества видит отклонение от формулировок в каждом ответе',
+    rules: { translate: true, trustMul: 1.3, kpiMul: 1.1, audit: 1.6 },
+    flag: 'duo.translator',
+  },
+  {
+    id: 'hunch',
+    name: 'На чутьё',
+    pair: ['fast', 'human'],
+    named:
+      'Ты перестала проверять. Ты просто смотришь на человека и понимаешь, что у него. Я видела такое один раз, и тот оператор продержался полгода.',
+    gift: 'при высоком доверии можно отвечать без единой проверки',
+    cost: 'ошибка по чутью бьёт по доверию вдвое',
+    rules: { hunch: 0.62, payMul: 1.25, trustMul: 1.2 },
+    flag: 'duo.hunch',
+  },
+  {
+    id: 'archivist',
+    name: 'Архивариус',
+    pair: ['quiet', 'codex'],
+    named:
+      'Ты не отвечаешь. Ты подшиваешь. Каждое обращение у тебя куда-то уходит, и всегда по правилам. Знаешь, в архиве на минус первом тоже один такой сидел.',
+    gift: 'передача старшему не стоит ничего и не считается уходом',
+    cost: 'ты исчезаешь вдвое быстрее',
+    rules: { freeEscalate: true, stressMul: 0.6, kpiMul: 0.92, fade: true },
+    flag: 'duo.archivist',
+  },
+  {
+    id: 'conveyor',
+    name: 'Конвейер',
+    pair: ['fast', 'self'],
+    named:
+      'Быстро и мимо кассы. Это, вообще-то, бизнес-модель. Только у нас так уже пробовали, и это плохо кончилось для всех, кроме того, кто придумал.',
+    gift: 'каждое четвёртое обращение приходит с предложением заплатить лично',
+    cost: 'ревизия каждую ночь, без исключений',
+    rules: { cashRate: 0.25, payMul: 1.45, audit: 3, kpiMul: 1.1 },
+    flag: 'duo.conveyor',
+  },
+  {
+    id: 'patron',
+    name: 'Свои люди',
+    pair: ['human', 'self'],
+    named:
+      'У тебя появились свои. Они приходят к тебе и платят тебе. Это называется клиентская база, и это очень хорошо ровно до того дня, когда кого-то из них спросят, кому он платил.',
+    gift: 'постоянные платят лично и щедро',
+    cost: 'когда одного поймают, он назовёт твоё имя',
+    rules: { patronage: 0.4, payMul: 1.5, returns: 0.35, trustMul: 1.2 },
+    flag: 'duo.patron',
+  },
+  {
+    id: 'dispatcher',
+    name: 'Диспетчер',
+    pair: ['codex', 'fast'],
+    named:
+      'Ты за три недели выучила свод наизусть и теперь не читаешь его, а вспоминаешь. Среднее время у тебя как у бота, а ошибок меньше. Это странно, и мне это нравится.',
+    gift: 'видно, сколько подозреваемых осталось на самом деле',
+    cost: 'разговаривать больше нельзя — регламент не предусматривает',
+    rules: { xray: true, freeHint: true, kpiMul: 1.25, trustMul: 0.7 },
+    flag: 'duo.dispatcher',
+  },
+];
+
+export function duoById(id: string): Duo | undefined {
+  return DUOS.find((d) => d.id === id);
+}
+
 class ApproachTracker {
   tally: Tally = emptyTally();
   /** выбранный подход; null, пока игра не определилась */
@@ -186,12 +318,18 @@ class ApproachTracker {
   tail: { name: string; topic: string }[] = [];
   /** насколько вы растворились (подход «Тихо») */
   faded = 0;
+  /** связка двух манер, если сложилась */
+  duo: Duo | null = null;
+  /** переучивание доступно один раз за прогон */
+  retrainUsed = false;
 
   reset(): void {
     this.tally = emptyTally();
     this.current = null;
     this.tail = [];
     this.faded = 0;
+    this.duo = null;
+    this.retrainUsed = false;
   }
 
   bump(k: keyof Tally, n = 1): void {
@@ -228,12 +366,75 @@ class ApproachTracker {
     return best;
   }
 
+  /**
+   * Связка: открывается с четвёртой ночи, если к основной манере
+   * добавился настоящий вклад во вторую. Порог высокий нарочно —
+   * случайное смешивание ничего не даёт.
+   */
+  settleDuo(night: number): Duo | null {
+    if (this.duo || !this.current || night < 4) return null;
+    const here = this.current.id;
+    const options = DUOS.filter((d) => d.pair.includes(here));
+    let best: Duo | null = null;
+    let bestScore = 0.3;
+    for (const d of options) {
+      // мерить надо вклад во ВТОРУЮ половину пары, а не в ту, что уже есть
+      const other = d.pair[0] === here ? d.pair[1] : d.pair[0];
+      const sc = COMMIT[other](this.tally);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = d;
+      }
+    }
+    if (!best) return null;
+    this.duo = best;
+    store.flag(best.flag);
+    bus.emit('approach:duo', best.id);
+    return best;
+  }
+
+  /**
+   * Переучивание. Если последняя ночь прошла явно против вашей манеры,
+   * Света предлагает снять подход. Один раз за прогон и не бесплатно:
+   * весь накопленный счёт обнуляется, и пункт Свода вычёркивается.
+   */
+  canRetrain(night: number): Approach | null {
+    if (!this.current || this.retrainUsed || this.duo || night < 3) return null;
+    const here = this.current;
+    let best: Approach | null = null;
+    let bestScore = here.score(this.tally) * 1.5 + 0.12;
+    for (const a of APPROACHES) {
+      if (a.id === here.id) continue;
+      const sc = a.score(this.tally);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  retrain(to: Approach): void {
+    this.retrainUsed = true;
+    this.current = to;
+    this.tally = { ...emptyTally(), handled: Math.min(6, this.tally.handled) };
+    this.tail = [];
+    store.flag(to.flag);
+    store.flag('app.retrained');
+    bus.emit('approach:set', to.id);
+  }
+
   is(id: ApproachId): boolean {
     return this.current?.id === id;
   }
 
   rules(): ApproachRules {
-    return this.current?.rules ?? {};
+    return { ...(this.current?.rules ?? {}), ...(this.duo?.rules ?? {}) };
+  }
+
+  /** Правила связки отдельно — у них свои поля. */
+  duoRules(): Duo['rules'] {
+    return this.duo?.rules ?? {};
   }
 
   /** Множитель к шкале с учётом подхода. */
@@ -243,7 +444,8 @@ class ApproachTracker {
 
   /** Строка для разбора смены — без ярлыков, так, как это назвала бы Света. */
   label(): string | null {
-    return this.current ? this.current.name : null;
+    if (!this.current) return null;
+    return this.duo ? `${this.current.name} · ${this.duo.name}` : this.current.name;
   }
 
   /** Сцены, доступные только на этом подходе. */

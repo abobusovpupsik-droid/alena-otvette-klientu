@@ -797,6 +797,118 @@ export const WIN_BANK: WinSpec[] = [
     buttons: [{ label: 'Закрыть', primary: true, act: { t: 'scales', d: { stress: 3 } } }],
   },
   {
+    id: 'forum_tell',
+    kind: 'helper',
+    title: 'Форум операторов · закреплённая тема',
+    icon: '📌',
+    html:
+      '<b>«Глюк или не глюк? Читаем заголовки проверок»</b><br>' +
+      '<i>op_7:</i> «Если заголовок набран плотно, без разрядки — показанию верить нельзя. Проверено на 40 случаях.»<br>' +
+      '<i>оператор_3:</i> «У меня тоже. Думал, монитор.»<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Тема закреплена модератором. Последнее сообщение: 14.11.</span>',
+    buttons: [
+      { label: 'Сохранить', act: { t: 'flag', f: 'lie.forum', toast: 'Сохранено. Вы перечитали дважды' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 3,
+  },
+  {
+    id: 'tetris_bag',
+    kind: 'banner',
+    title: 'Пасьянс · свёрнуто',
+    icon: '🀄',
+    html:
+      'Партия не завершена. Ходов сделано: 1 204.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Свёрнуто 11 дней назад.</span>',
+    buttons: [{ label: 'Свернуть обратно', primary: true, act: { t: 'scales', d: { stress: -3 } } }],
+    ttl: 10000,
+  },
+  {
+    id: 'speedrun',
+    kind: 'ad',
+    title: 'Вы смотрели это 4 раза',
+    icon: '⏭',
+    html:
+      '<b>«Прохождение за 6 минут 11 секунд (новый рекорд)»</b><br>' +
+      'Игра, которую вы проходили 40 часов.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Человек в описании пишет, что потратил на эти 6 минут два года.</span>',
+    buttons: [{ label: 'Закрыть', primary: true, act: { t: 'scales', d: { stress: 2 } } }],
+  },
+  {
+    id: 'oldsite',
+    kind: 'ad',
+    title: 'Сайт не обновлялся с 2011 года',
+    icon: '🕸',
+    html:
+      'Счётчик посещений: <b>014 882</b><br>Гостевая книга · Мои фотки · Напиши мне!<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Последняя запись в гостевой: «ты тут ещё?»</span>',
+    buttons: [
+      { label: 'Написать в гостевую', act: { t: 'scales', d: { weird: 7, stress: -4 }, toast: 'Отправлено. Счётчик стал 014 883' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 2,
+  },
+  {
+    id: 'vhs',
+    kind: 'sys',
+    title: 'Найдено устройство',
+    icon: '📹',
+    html:
+      'Подключён видеомагнитофон. Драйвер не требуется.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">К рабочему месту 11 видеомагнитофон не подключён.</span>',
+    buttons: [
+      { label: 'Отключить', primary: true, act: { t: 'scales', d: { weird: 6 } } },
+      { label: 'Открыть содержимое', act: { t: 'scales', d: { weird: 11, stress: 6 }, toast: 'Одна запись. Длительность 08:00:00. Дата: сегодня' } },
+    ],
+    fromNight: 5,
+  },
+  {
+    id: 'playlist',
+    kind: 'banner',
+    title: 'Ваш плейлист года',
+    icon: '🎵',
+    html:
+      '<b>Вы слушали 1 исполнителя 94 % времени</b><br>Жанр года: постпанк. Самый активный час: 03:00–04:00.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Вы в 0,1 % самых преданных слушателей. Поздравляем.</span>',
+    buttons: [{ label: 'Поделиться', act: { t: 'scales', d: { stress: -5 }, toast: 'Никому не отправили. Просто посмотрели' } }],
+    fromNight: 4,
+  },
+  {
+    id: 'courses',
+    kind: 'ad',
+    title: 'Геймдизайн с нуля · набор открыт',
+    icon: '🎓',
+    html:
+      '<b>42 000 ₽ · 6 месяцев · диплом</b><br>«Первый проект в портфолио уже через месяц».<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Вы открывали эту страницу 31 раз.</span>',
+    buttons: [
+      { label: 'Посмотреть программу', act: { t: 'scales', d: { stress: -2 }, toast: 'Программа та же, что и в прошлый раз' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+  },
+  {
+    id: 'kino_quote',
+    kind: 'banner',
+    title: 'Цитата дня',
+    icon: '❝',
+    html:
+      '<b>«Мы ждём перемен»</b><br>Песня 1986 года.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Показывается вам ежедневно с 2019 года.</span>',
+    buttons: [{ label: 'Хватит', primary: true, act: { t: 'scales', d: { stress: -4 } } }],
+    ttl: 11000,
+  },
+  {
+    id: 'ticket_system',
+    kind: 'sys',
+    title: 'Система задач · ваши тикеты',
+    icon: '🎫',
+    html:
+      'Назначено вам: 4<br>Из них просрочено: 4<br>Создано вами: 0<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Ваша роль в системе: «Наблюдатель». Изменить роль нельзя.</span>',
+    buttons: [{ label: 'Понятно', primary: true, act: { t: 'scales', d: { stress: 4, weird: 3 } } }],
+    fromNight: 2,
+  },
+  {
     id: 'patchnotes',
     kind: 'sys',
     title: 'Список изменений · 4.2.1',

@@ -31,7 +31,10 @@ import { Bag } from '../src/sim/bag';
 import { personaSpace } from '../src/sim/persona';
 import { COMPS, CRACKS, gendered, hasGenderMarks, HOOKS, STAKES, TELLS, TEMPERS, VOICES } from '../src/data/personas';
 import { SPECIALS, specialsForNight } from '../src/sim/specials';
-import { APPROACHES, approach, emptyTally } from '../src/sim/approach';
+import { APPROACHES, COMMIT, DUOS, approach, emptyTally } from '../src/sim/approach';
+import { ADMIT_REPLY, EXPLAIN_REPLY, INTERJECTIONS, TALK_LABEL, TALK_POOLS, type TalkMode } from '../src/data/talk';
+import { admitPower, explainPower, pickTalk } from '../src/sim/talkpick';
+import { makePersona } from '../src/sim/persona';
 import { STATIONS } from '../src/sim/stations';
 import { IDEAS } from '../src/sim/ideas';
 import { APPROACH_SCENES } from '../src/horror/approach-scenes';
@@ -524,7 +527,11 @@ for (const x of hT) check(`хоррор-сцена «${x}» реализован
 for (const x of cT) check(`комфорт-сцена «${x}» реализована`, !!COMFORT_SCENES[x]);
 check('хоррор вызывается явными выборами (≥ 5)', hT.size >= 5, String(hT.size));
 check('комфорт доступен (≥ 2)', cT.size >= 2, String(cT.size));
-check('все комфорт-сцены задействованы', Object.keys(COMFORT_SCENES).every((k) => cT.has(k) || ['window', 'thanks', 'silence'].includes(k)));
+// часть сцен приходит не из реплик, а сама — когда напряжение высокое
+const SELF_TRIGGERED = ['window', 'thanks', 'silence', 'smoke', 'arsen_food', 'nothing_happens', 'sveta_tip', 'tea'];
+check('все комфорт-сцены задействованы', Object.keys(COMFORT_SCENES).every((k) => cT.has(k) || SELF_TRIGGERED.includes(k)));
+check('передышек, приходящих самих, ≥ 5', SELF_TRIGGERED.filter((k) => !!COMFORT_SCENES[k]).length >= 5);
+check('комфорт-сцен всего ≥ 9', Object.keys(COMFORT_SCENES).length >= 9, String(Object.keys(COMFORT_SCENES).length));
 
 console.log(`  всплывающих окон: ${WIN_BANK.length} обычных + ${WIN_WEIRD.length} странных`);
 check('окон достаточно для разнообразия (≥ 18)', WIN_BANK.length >= 18, String(WIN_BANK.length));
@@ -722,6 +729,73 @@ const sceneIds = Object.keys(APPROACH_SCENES);
 check(`сцен подходов ${sceneIds.length}`, sceneIds.length === 10, String(sceneIds.length));
 check('каждая сцена принадлежит ровно одному подходу', new Set(APPROACHES.flatMap((a) => a.horror)).size === 10);
 
+group('7f1a. Связки и переучивание');
+check(`связок ≥ 6`, DUOS.length >= 6, String(DUOS.length));
+const duoIds = new Set<string>();
+const duoPairs = new Set<string>();
+for (const d of DUOS) {
+  check(`связка ${d.id}: id уникален`, !duoIds.has(d.id));
+  duoIds.add(d.id);
+  const key = [...d.pair].sort().join('+');
+  check(`связка ${d.id}: пара уникальна`, !duoPairs.has(key), key);
+  duoPairs.add(key);
+  check(`связка ${d.id}: обе половины — существующие подходы`, d.pair.every((x) => APPROACHES.some((a) => a.id === x)));
+  check(`связка ${d.id}: Света объясняет живой фразой`, d.named.length > 80, String(d.named.length));
+  check(`связка ${d.id}: есть дар и есть цена`, d.gift.length > 20 && d.cost.length > 20);
+  check(`связка ${d.id}: даёт новое правило, а не два старых`, Object.keys(d.rules).length >= 2);
+  check(`связка ${d.id}: ставит флаг`, d.flag.startsWith('duo.'));
+}
+// вклад меряется в каждую манеру своей меркой
+for (const a of APPROACHES) check(`у манеры ${a.id} есть мера вклада`, typeof COMMIT[a.id] === 'function');
+{
+  const pure = { ...emptyTally(), handled: 10, codexOpens: 8 };
+  check('мера вклада видит свою сторону', COMMIT.codex(pure) > 0.5, String(COMMIT.codex(pure).toFixed(2)));
+  check('мера вклада не засчитывает чужую сторону', COMMIT.human(pure) < 0.1, String(COMMIT.human(pure).toFixed(2)));
+}
+
+// у связки должно быть собственное правило, которого нет у одиночных подходов
+const SOLO_KEYS = new Set(APPROACHES.flatMap((a) => Object.keys(a.rules)));
+for (const d of DUOS) {
+  const fresh = Object.keys(d.rules).filter((k) => !SOLO_KEYS.has(k));
+  check(`связка ${d.id}: приносит механику, которой нет поодиночке`, fresh.length >= 1, fresh.join(','));
+}
+// связка не складывается из «понемногу отовсюду»
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 20, codexOpens: 14, byBook: 6 };
+  approach.settle(2);
+  check('основной подход определился', approach.current?.id === 'codex', approach.current?.id ?? '—');
+  approach.tally = { ...emptyTally(), handled: 20, codexOpens: 14, byBook: 6, warm: 1, explained: 1 };
+  check('слабый вклад во вторую ось связку не даёт', approach.settleDuo(4) === null);
+  approach.tally = { ...emptyTally(), handled: 20, codexOpens: 14, byBook: 6, warm: 7, hooks: 5, admitted: 3 };
+  const d = approach.settleDuo(4);
+  check('настоящий вклад в обе оси даёт связку', d?.id === 'translator', d?.id ?? 'нет');
+  approach.reset();
+}
+// связка не открывается раньше четвёртой ночи
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 20, codexOpens: 14, warm: 9, hooks: 6, admitted: 5 };
+  approach.settle(2);
+  check('до четвёртой ночи связки нет', approach.settleDuo(3) === null);
+  approach.reset();
+}
+// переучивание: предлагается только при явном развороте и только раз
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 20, codexOpens: 14 };
+  approach.settle(2);
+  check('без разворота переучивание не предлагают', approach.canRetrain(4) === null);
+  approach.tally = { ...emptyTally(), handled: 20, cash: 7 };
+  const to = approach.canRetrain(4);
+  check('при явном развороте переучивание предлагают', to?.id === 'self', to?.id ?? 'нет');
+  if (to) approach.retrain(to);
+  check('после переучивания счётчики обнулены', approach.tally.cash === 0, String(approach.tally.cash));
+  approach.tally = { ...emptyTally(), handled: 20, codexOpens: 14 };
+  check('переучивание даётся один раз', approach.canRetrain(5) === null);
+  approach.reset();
+}
+
 group('7f1b. Ночной эфир');
 check(`станций ≥ 5`, STATIONS.length >= 5, String(STATIONS.length));
 const stIds = new Set<string>();
@@ -752,6 +826,55 @@ for (const s2 of STATIONS) {
   check(`станция ${s2.id}: даёт и отнимает`, good && bad, `+${good} −${bad}`);
 }
 check('«между станциями» открывается не с первой ночи', (STATIONS.find((s2) => s2.id === 'noise')?.fromNight ?? 1) >= 2);
+
+group('7f1b2. Способы разговора');
+const MODES: TalkMode[] = ['warm', 'joke', 'press', 'explain', 'admit'];
+check(`способов разговора ${MODES.length}`, MODES.length === 5);
+for (const m of MODES) {
+  const pool = TALK_POOLS[m];
+  check(`«${TALK_LABEL[m]}»: ≥ 10 реплик`, pool.length >= 10, String(pool.length));
+  check(`«${TALK_LABEL[m]}»: есть реплики под конкретный нрав`, pool.some((l) => l.temper), '');
+  const seen = new Set<string>();
+  for (const l of pool) {
+    check(`«${TALK_LABEL[m]}»: реплика не дублируется`, !seen.has(l.text), l.text.slice(0, 30));
+    seen.add(l.text);
+    check(`«${TALK_LABEL[m]}»: реплика длиннее 20 знаков`, l.text.length > 20, l.text);
+    if (l.temper) for (const t4 of l.temper) check(`нрав «${t4}» существует`, TEMPERS.some((x) => x.id === t4), t4);
+    if (l.stake) for (const s4 of l.stake) check(`обстоятельство «${s4}» существует`, STAKES.some((x) => x.id === s4), s4);
+    if (l.comp) for (const c4 of l.comp) check(`уровень «${c4}» существует`, COMPS.some((x) => x.id === c4), c4);
+  }
+}
+console.log(`  реплик Алёны: ${MODES.reduce((n2, m) => n2 + TALK_POOLS[m].length, 0)} · вставок абонента: ${INTERJECTIONS.length}`);
+// у каждого нрава должен быть свой ответ на «Объяснить» и «Признаться»
+for (const tp2 of TEMPERS) {
+  check(`нрав ${tp2.id}: отвечает на «Объяснить»`, (EXPLAIN_REPLY[tp2.id]?.length ?? 0) >= 2, tp2.id);
+  check(`нрав ${tp2.id}: отвечает на «Признаться»`, (ADMIT_REPLY[tp2.id]?.length ?? 0) >= 2, tp2.id);
+}
+// «Признаться» обязано быть настоящим риском
+{
+  const dummy = (id: string) => ({ temper: { id } }) as never;
+  const good = TEMPERS.filter((t4) => admitPower(dummy(t4.id)) > 1).length;
+  const bad = TEMPERS.filter((t4) => admitPower(dummy(t4.id)) < 0).length;
+  check('«Признаться» на одних работает, на других рушит', good >= 5 && bad >= 2, `+${good} −${bad}`);
+  const strong = TEMPERS.filter((t4) => explainPower(dummy(t4.id)) > 1).length;
+  const weak = TEMPERS.filter((t4) => explainPower(dummy(t4.id)) < 1).length;
+  check('«Объяснить» тоже не универсально', strong >= 3 && weak >= 2, `+${strong} −${weak}`);
+}
+// подбор реплики действительно зависит от собеседника
+{
+  const rngA = new Rng(10203);
+  beginNightPool(rngA, 4);
+  const p1 = makePersona(rngA, 4);
+  const p2 = makePersona(rngA, 4);
+  const lines1 = new Set<string>();
+  const lines2 = new Set<string>();
+  for (let i = 0; i < 40; i++) {
+    lines1.add(pickTalk('warm', p1, new Rng(i * 7 + 1), 4));
+    lines2.add(pickTalk('warm', p2, new Rng(i * 7 + 1), 4));
+  }
+  check('у «Поддержать» широкий разброс', lines1.size >= 6, String(lines1.size));
+  check('разным людям говорят разное', [...lines1].some((l) => !lines2.has(l)) || p1.temper.id === p2.temper.id);
+}
 
 group('7f1c. Замыслы');
 check(`замыслов ≥ 20`, IDEAS.length >= 20, String(IDEAS.length));

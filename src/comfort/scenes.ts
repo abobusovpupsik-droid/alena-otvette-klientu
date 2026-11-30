@@ -8,6 +8,7 @@
 import type { Scene, SceneApi } from '../engine/scene';
 import { store } from '../engine/state';
 import { sfx } from '../engine/audio';
+import { notebook } from '../sim/notebook';
 
 export const COMFORT_SCENES: Record<string, Scene> = {
   // ── кот Пельмень
@@ -84,5 +85,136 @@ export const COMFORT_SCENES: Record<string, Scene> = {
     await api.wait(700);
     await api.say('margo', 'Зафиксировала.');
     store.apply({ scales: { stress: -10, relTeam: 6, weird: -3 } });
+  },
+
+  // ── курилка: коллеги говорят о чём угодно, кроме работы
+  async smoke(api: SceneApi) {
+    sfx.cozy();
+    await api.say('arsen', 'Так. Пока все тут. Вопрос.');
+    await api.wait(700);
+    await api.say('arsen', 'Если игра выходит незаконченной, а потом её три года чинят — это игра или подписка?');
+    await api.wait(900);
+    await api.say('sveta', 'Это брак, Арсен. Просто с красивым трейлером.');
+    await api.wait(800);
+    await api.say('arsen', 'А я вот купил. И прошёл. И мне понравилось. Что мне с этим делать.');
+    await api.wait(900);
+    await api.say('margo', 'Жить с этим.');
+    await api.wait(800);
+    await api.say('sveta', 'Алён, а ты во что играешь?');
+    const c = await api.choose([
+      {
+        id: 'sm_make',
+        voice: 'empathy',
+        text: 'Я не играю. Я пытаюсь делать.',
+        why: 'Арсен присвистнул. Света сказала «ого». Марго, не поднимая головы: «покажешь, когда будет». Это прозвучало не как вежливость.',
+      },
+      {
+        id: 'sm_old',
+        voice: 'empathy',
+        text: 'Старое. То, что грузилось с кассеты двадцать минут.',
+        why: 'Арсен немедленно начал спорить, что двадцать минут — это преувеличение. Спор занял весь перерыв и был лучшей его частью.',
+      },
+      {
+        id: 'sm_none',
+        voice: 'ignore',
+        text: 'Сплю я. В свободное время я сплю.',
+        why: 'Никто не стал уточнять. Света подвинула вам кружку. Это был правильный ответ, просто грустный.',
+      },
+    ]);
+    if (c.id === 'sm_make') {
+      store.flag('team.knows_dream');
+      store.apply({ scales: { relTeam: 9, stress: -7 } });
+    } else if (c.id === 'sm_old') store.apply({ scales: { relTeam: 11, stress: -8 } });
+    else store.apply({ scales: { stress: -11, relTeam: 2 } });
+    api.toast('Перерыв 15 минут зафиксирован', '☕', 'good');
+  },
+
+  // ── Света между делом роняет то, что стоит знать
+  async sveta_tip(api: SceneApi) {
+    await api.say('sveta', 'Слушай, глупость спрошу. У тебя проверки не врали сегодня?');
+    await api.wait(900);
+    await api.say('sveta', 'Ну, пишет «всё в норме», а у человека ничего не работает.');
+    await api.wait(1000);
+    const c = await api.choose([
+      { id: 'st_yes', voice: 'empathy', text: 'Было. Дважды.', why: 'Света кивнула так, будто ждала этого ответа. «Ага. Значит, не одна я».' },
+      { id: 'st_no', voice: 'ignore', text: 'Вроде нет.', why: 'Света пожала плечами. «Ну, значит, повезло. Ты приглядывайся».' },
+    ]);
+    await api.wait(800);
+    await api.say('sveta', 'В общем. Есть примета.');
+    await api.wait(900);
+    await api.say('sveta', 'Когда показание липовое — заголовок проверки набран плотно. Без разрядки. Я год думала, что у меня глаза.');
+    await api.wait(1100);
+    await api.say('sveta', 'Потом нашла в своде пункт про это. Девятнадцать семь. Он там всегда был, просто не открывался, пока не станет совсем весело.');
+    store.flag('lie.sveta');
+    store.flag('weird50');
+    if (c.id === 'st_yes') store.apply({ scales: { relTeam: 6, stress: -5 } });
+    notebook.add({
+      id: 'n_sveta_tip',
+      text: 'света сказала: липовое показание видно по заголовку, он набран плотно. п. 19.7. она год думала, что это у неё глаза',
+      cat: 'system',
+      from: 'Света',
+    });
+    api.toast('Записано в блокнот', '✎', 'good');
+  },
+
+  // ── Арсен приносит еду и разговор ни о чём
+  async arsen_food(api: SceneApi) {
+    sfx.cozy();
+    await api.say('arsen', 'Я принёс. Не спрашивай что.');
+    await api.wait(800);
+    await api.say('arsen', 'Это называется «бенто». Я собрал его сам в два часа ночи из того, что было.');
+    await api.wait(900);
+    await api.say('sveta', 'Арсен, там сосиска и гречка.');
+    await api.wait(700);
+    await api.say('arsen', 'Это бенто в русской традиции.');
+    await api.wait(900);
+    await api.say('arsen', 'Алён, бери. У тебя лицо человека, который ужинал вчера.');
+    await api.wait(800);
+    store.apply({ scales: { stress: -13, relTeam: 8 } });
+    api.toast('Стресс −13. Гречка с сосиской в 02:40', '🍱', 'good');
+  },
+
+  // ── пять минут, когда никто ничего не хочет
+  async nothing_happens(api: SceneApi) {
+    api.presence('', false);
+    await api.wait(1500);
+    api.note('03:20 · очередь пуста', 'good');
+    await api.wait(2200);
+    api.note('03:21 · очередь пуста', 'good');
+    await api.wait(2600);
+    api.note('03:24 · очередь пуста', 'good');
+    await api.wait(1800);
+    await api.say('sveta', 'Такое бывает раз в месяц. Не трать на работу.');
+    await api.wait(1400);
+    const c = await api.choose([
+      {
+        id: 'nh_window',
+        voice: 'empathy',
+        text: 'Посмотреть в окно.',
+        why: 'За окном промзона, фонарь и снег, который синоптики четвёртый день обещают не сыпать. Четыре минуты ни о чём. Этого хватило.',
+      },
+      {
+        id: 'nh_notes',
+        voice: 'empathy',
+        text: 'Открыть блокнот и записать мысль.',
+        why: 'Вы записали полторы строки про игру, которую сделаете. Полторы строки за четыре минуты — это, вообще-то, нормальная скорость.',
+      },
+      {
+        id: 'nh_queue',
+        voice: 'ignore',
+        text: 'Подготовить шаблоны на следующую волну.',
+        why: 'Вы потратили тишину на работу. Волна пришла в 03:27 и шаблоны не пригодились: у людей было не то, что вы заготовили.',
+      },
+    ]);
+    if (c.id === 'nh_window') store.apply({ scales: { stress: -14 } });
+    else if (c.id === 'nh_notes') {
+      store.apply({ scales: { stress: -9 } });
+      notebook.add({
+        id: 'n_quiet_idea',
+        text: 'замысел: уровень, где ничего не происходит, и это не баг. игроку надо дать место, где от него ничего не требуют',
+        cat: 'system',
+        from: 'Алёна',
+      });
+    } else store.apply({ scales: { stress: -3, kpi: 3 } });
   },
 };

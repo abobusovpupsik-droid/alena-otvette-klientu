@@ -47,6 +47,8 @@ import { roster } from '../sim/roster';
 import { approach } from '../sim/approach';
 import { dial } from '../sim/stations';
 import { ideas } from '../sim/ideas';
+import { TALK_LABEL, type TalkMode } from '../data/talk';
+import { admitPower, admitReply, explainPower, explainReply, interjection, pickTalk } from '../sim/talkpick';
 import { describePersona } from '../sim/persona';
 import { SYMPTOMS, problemsInGroup } from '../data/problems';
 import { availableTools, toolCost, type Tool } from '../sim/tools';
@@ -68,6 +70,8 @@ import {
   showHabitPick,
   showStationPick,
   showApproach,
+  showDuo,
+  showRetrain,
 } from '../ui/panels';
 import { show as toast } from '../ui/toast';
 import type { Choice, ClientOutcome, Dialogue, IncomingSpec, Node } from '../narrative/types';
@@ -121,6 +125,8 @@ export class Director {
   private endlessFails = 0;
   /** сцены подхода показываются по одному разу за прогон */
   private seenScenes = new Set<string>();
+  /** сколько раз за смену приборы соврали — нужно для подсказок */
+  private sawFake = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -152,6 +158,7 @@ export class Director {
     store.s.horrorBudget = Math.max(0, store.s.horrorBudget - 1);
     this.nightOver = false;
     this.maxWindows = 0;
+    this.sawFake = 0;
     resetStreak();
     notebook.load();
     cardfile.load();
@@ -250,8 +257,25 @@ export class Director {
     this.term.message('Выберите обращение в очереди слева.');
     this.renderQueue();
 
-    // ── настройка приёмника: один выбор на всю смену
-    await new Promise<void>((res) => showStationPick(n, res));
+    // ── настройка приёмника: один выбор на всю смену.
+    // Сначала даём заглянуть в зал — выбор вслепую не бывает интересным.
+    const peekHint =
+      n === 1
+        ? 'Первая смена. Света сказала: «бери по одному, не геройствуй».'
+        : store.get('weird') >= 50
+          ? 'Экран сегодня моргает чаще обычного. Показаниям верь не всему.'
+          : store.get('stress') >= 60
+            ? 'Руки дрожат со вчерашнего. Кружка на столе холодная.'
+            : approach.current
+              ? `Вы работаете «${approach.current.name.toLowerCase()}». Под это и выбирайте.`
+              : 'Пока непонятно, какая будет ночь. Обычно это и значит — обычная.';
+    await new Promise<void>((res) =>
+      showStationPick(n, res, {
+        queue: this.slots.length,
+        events: evs.map((e) => e.title),
+        hint: peekHint,
+      }),
+    );
     const st = dial.current;
     this.term.add({
       id: lid(),
@@ -529,8 +553,40 @@ export class Director {
     this.term.setReplyLabel('');
     this.renderQueue();
     if (this.maybeApproachScene()) return;
+    if (this.maybeBreak()) return;
     if (!this.checkNightEnd()) this.term.message('Выберите обращение в очереди слева.');
     void saveGame();
+  }
+
+  /**
+   * Передышка.
+   *
+   * Раньше уютные сцены выпадали только из сюжетных реплик, и человек,
+   * который шёл по процедурным обращениям, не видел их совсем. Теперь
+   * они приходят сами: когда напряжение высокое, а очередь позволяет.
+   * Это и есть вторичный цикл, без которого длинная смена выматывает.
+   */
+  private maybeBreak(): boolean {
+    if (this.nightOver || career.mode === 'endless') return false;
+    const pool = ['smoke', 'arsen_food', 'nothing_happens', 'sveta_tip', 'tea', 'window']
+      .filter((id) => !this.seenScenes.has(id))
+      .filter((id) => (id === 'sveta_tip' ? this.sawFake >= 2 && !store.has('lie.sveta') : true))
+      .filter((id) => (id === 'nothing_happens' ? this.slots.filter((x) => !x.done).length <= 2 : true));
+    if (!pool.length) return false;
+    const tense = store.get('stress') >= 45;
+    const late = store.s.clockMin >= 120;
+    if (!tense && !late) return false;
+    // примета вранья — не лотерея: если игрок её видел дважды, Света придёт
+    const forced = pool.includes('sveta_tip');
+    if (!forced && !store.s.rng.chance(0.26)) return false;
+    const id = forced ? 'sveta_tip' : store.s.rng.pick(pool);
+    this.seenScenes.add(id);
+    void this.runScene('comfort', id).then(() => {
+      this.term.message('Выберите обращение в очереди слева.');
+      this.checkNightEnd();
+      void saveGame();
+    });
+    return true;
   }
 
   /**
@@ -696,6 +752,25 @@ export class Director {
           'абонент подтверждает: всё работает',
         ]);
         store.add('weird', 2);
+        this.sawFake++;
+        // Приём из детективных игр: к одному открытию ведёт несколько
+        // независимых дорог, и ни одна не называет ответ прямо.
+        if (this.sawFake === 2 && !store.has('lie.noticed')) {
+          store.flag('lie.noticed');
+          notebook.add({
+            id: 'n_lie_noticed',
+            text: 'второй раз за ночь проверка сказала «всё в норме», когда ничего не в норме. и оба раза заголовок выглядел как-то плоско',
+            cat: 'system',
+            from: 'Алёна',
+          });
+        }
+        if (this.sawFake === 4 && !store.has('lie.confirmed')) {
+          store.flag('lie.confirmed');
+          this.probeLine('ЛАСТОЧКА', 'сверка показаний: расхождение с журналом по четырём запросам за смену');
+        }
+        // сам абонент иногда замечает то же самое со своей стороны
+        if (store.s.rng.chance(0.25) && !sp.noTalk)
+          void this.incoming(t.name, t.persona.say('у вас там буквы как-то прыгают. или у меня', store.s.rng));
       }
       if (sp.delayed) {
         flush();
@@ -713,6 +788,17 @@ export class Director {
         spend(sp.costly ? toolCost(tool) * 2 : toolCost(tool));
         t.used.add(tool.id);
         if (sp.shuffleFixes) t.fixes = store.s.rng.shuffle(t.fixes);
+        if (tool.id === 'swallow' && this.sawFake > 0) {
+          // модуль умеет сверить показания с журналом — это второй путь
+          // к той же догадке, для тех, кто не читает Свод
+          this.probeLine(
+            'ЛАСТОЧКА',
+            `за эту смену ${this.sawFake} ${this.sawFake === 1 ? 'показание не совпало' : 'показания не совпали'} с журналом. ` +
+              'признак расхождения — заголовок проверки без разрядки',
+          );
+          store.flag('lie.confirmed');
+          continue;
+        }
         if (tool.id === 'codex') {
           approach.bump('codexOpens');
           this.codexView.focusClause(t.problem.codexRef);
@@ -743,6 +829,9 @@ export class Director {
           await this.interlude('абонент отошёл');
         }
         report(tool.name, runTool(t, tool.id, store.s.rng));
+        // человек на том конце не молчит, пока вы смотрите приборы
+        if (!sp.noTalk && t.used.size >= 2 && store.s.rng.chance(0.33))
+          await this.incoming(t.name, interjection(t.persona, store.s.rng, store.s.shift));
         // «По Своду»: документ сам находит статью под первую же проверку
         if (approach.rules().freeHint && t.used.size === 1) {
           this.codexView.focusClause(t.problem.codexRef);
@@ -794,6 +883,32 @@ export class Director {
           );
           store.apply({ scales: { trust: ok ? 8 : -8, stress: -4, suspicion: 3 } });
           if (ok) s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + 10);
+        } else if (action.mode === 'explain') {
+          // показать ход мысли: дотошный и недоверчивый покупаются на метод
+          approach.bump('explained');
+          const e = explainPower(t.persona);
+          await this.incoming(t.name, explainReply(t.persona, store.s.rng));
+          store.apply({
+            scales: { trust: Math.round(9 * e), suspicion: Math.round(-4 * e), stress: -1, kpi: 1 },
+          });
+          s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + Math.round(16 * e));
+        } else if (action.mode === 'admit') {
+          // сказать, что не знаешь: с одними снимает всё, с другими рушит
+          approach.bump('admitted');
+          const a = admitPower(t.persona);
+          await this.incoming(t.name, admitReply(t.persona, store.s.rng));
+          store.apply({
+            scales: {
+              trust: Math.round(13 * a),
+              stress: a > 0 ? -6 : 6,
+              kpi: a > 0 ? -2 : -6,
+              suspicion: a > 0 ? 0 : 7,
+            },
+          });
+          if (a > 0) {
+            s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + Math.round(20 * a));
+            store.flag('skill.honest');
+          } else spend(16);
         } else {
           approach.bump('press');
           // с въедливым нажим работает, с виноватым — ломает всё
@@ -813,13 +928,47 @@ export class Director {
         continue;
       }
 
+      if (action.kind === 'pass') {
+        const free = !!approach.duoRules().freeEscalate;
+        spend(free ? 4 : 15);
+        await this.sendReply(
+          t.name,
+          free
+            ? 'Передаю ваше обращение в профильную группу с полным описанием. Там посмотрят утром.'
+            : 'Я передам обращение старшему оператору. Он свяжется с вами.',
+        );
+        await this.incoming(
+          t.name,
+          free
+            ? t.persona.say('Ну хоть кто-то оформил по-человечески. Спасибо.', store.s.rng)
+            : t.persona.say('То есть вы мне не поможете.', store.s.rng),
+        );
+        store.apply({
+          scales: free
+            ? { kpi: -1, trust: 2, stress: -5 }
+            : { kpi: -6, trust: -10, stress: -7, suspicion: 2 },
+        });
+        return this.close(s, 'escalated', free ? 'Передано в профильную группу' : 'Передано старшему оператору');
+      }
+
       const pick = await this.pickFix(s, t);
       if (!pick) return;
       attempts++;
       // «По Своду»: документ иногда отправляет свою формулировку вместо вашей
       const rewrite = approach.rules().rewrite ?? 0;
+      const translate = !!approach.duoRules().translate;
       const rewritten = rewrite > 0 && store.s.rng.chance(rewrite);
-      if (rewritten) {
+      if (rewritten && translate) {
+        // «Переводчик»: то же предписание, но сказанное по-человечески
+        approach.bump('byBook');
+        approach.bump('explained');
+        await this.sendReply(t.name, `${pick.text} Это по правилам, если что — п. ${t.problem.codexRef}. Но я вам по-человечески говорю.`);
+        await this.incoming(
+          t.name,
+          t.persona.say('Вот спасибо. Мне до вас это же самое читали, я ни слова не понял.', store.s.rng),
+        );
+        store.apply({ scales: { trust: 12, kpi: 4, suspicion: 4 } });
+      } else if (rewritten) {
         approach.bump('byBook');
         await this.sendReply(t.name, `В соответствии с п. ${t.problem.codexRef}: ${lowerFirst(pick.text)}`);
         this.probeLine('СВОД', 'формулировка приведена к утверждённой');
@@ -863,6 +1012,20 @@ export class Director {
             money: Math.round(40 * speed * t.payMul * approach.mul('payMul') * dial.mul('payMul')),
           },
         });
+        // «Свои люди»: постоянный благодарит лично. «Конвейер»: платят чаще
+        const patron = approach.duoRules().patronage ?? 0;
+        const rate = approach.duoRules().cashRate ?? 0;
+        if (!sp.cash && (store.s.rng.chance(patron * (t.persona.temper.warmth > 1 ? 1 : 0.4)) || store.s.rng.chance(rate))) {
+          const tip = 300 + store.s.rng.int(0, 6) * 100;
+          await this.incoming(
+            t.name,
+            t.persona.say(`Я вам сейчас переведу ${tip}. Не компании. Вам. Не отказывайтесь.`, store.s.rng),
+          );
+          approach.bump('cash');
+          store.apply({ scales: { money: tip, suspicion: 7 } });
+          toast({ text: `${tip} ₽ лично вам`, icon: '₽', kind: 'good' });
+          store.flag('took.cash');
+        }
         if (sp.cash) {
           // деньги мимо кассы: приятно сейчас, объясняться потом
           approach.bump('cash');
@@ -901,7 +1064,9 @@ export class Director {
       }
 
       await this.incoming(t.name, store.s.rng.pick([t.angry, 'я это уже делал', 'не помогло. совсем']));
-      store.apply({ scales: { trust: -9, kpi: -3, stress: 3 } });
+      // «На чутьё»: отвечать без проверок можно, но промах стоит вдвое
+      const blind = !!approach.duoRules().hunch && t.used.size === 0;
+      store.apply({ scales: { trust: blind ? -18 : -9, kpi: -3, stress: blind ? 5 : 3 } });
       approach.noteWrong(t.name, t.topic);
       await maybeCrack();
       if (career.oneShot()) {
@@ -941,13 +1106,19 @@ export class Director {
     talked: number,
   ): Promise<
     | { kind: 'tool'; tool: Tool }
-    | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string }
+    | { kind: 'talk'; mode: TalkMode; text: string }
     | { kind: 'answer' }
+    | { kind: 'pass' }
     | null
   > {
     return new Promise((res) => {
       let settled = false;
-      type Act = { kind: 'tool'; tool: Tool } | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string } | { kind: 'answer' } | null;
+      type Act =
+        | { kind: 'tool'; tool: Tool }
+        | { kind: 'talk'; mode: TalkMode; text: string }
+        | { kind: 'answer' }
+        | { kind: 'pass' }
+        | null;
       const done = (v: Act): void => {
         if (settled) return;
         settled = true;
@@ -976,36 +1147,38 @@ export class Director {
         onUse: () => done({ kind: 'tool', tool }),
       }));
 
-      const pools: Record<'warm' | 'joke' | 'press', string[]> = {
-        warm: [
-          'Я с вами, пока не разберёмся. Давайте по шагам.',
-          'Понимаю, это бесит. Сейчас посмотрю, что у вас на линии.',
-          'Вы не виноваты, такое бывает чаще, чем кажется.',
-        ],
-        joke: [
-          'Если бы оборудование умело жаловаться, оно бы тоже написало.',
-          'Три часа ночи — лучшее время чинить интернет. Никто не мешает.',
-          'Сейчас найдём. Оно всегда где-то рядом и всегда не там.',
-        ],
-        press: ['Давайте быстрее, у меня очередь.', 'Я повторяю третий раз.', 'Это написано в инструкции на первой странице.'],
-      };
-      const talkPool: { label: string; mode: 'warm' | 'joke' | 'press' }[] = [
-        { label: 'Поддержать', mode: 'warm' },
-        { label: 'Пошутить', mode: 'joke' },
-        { label: 'Надавить', mode: 'press' },
-      ];
-      const talk = (t.special?.rules.noTalk ? [] : talkPool)
-        .filter((x) => talked < 2 || x.mode === 'press')
-        .map((x) => ({
-          label: x.label,
-          onUse: () => done({ kind: 'talk', mode: x.mode, text: store.s.rng.pick(pools[x.mode]) }),
+      // Пять способов разговора. Реплика подбирается под нрав собеседника,
+      // его обстоятельства и уровень знаний — кнопка одна, слова разные.
+      const modes: TalkMode[] = ['warm', 'joke', 'press', 'explain', 'admit'];
+      // «Признаться» недоступно, пока нечего признавать: сначала поработай
+      const usable = modes.filter((m) => (m === 'admit' ? t.used.size >= 1 : true));
+      const talk = (t.special?.rules.noTalk ? [] : usable)
+        .filter((m) => talked < 3 || m === 'press')
+        .map((m) => ({
+          label: TALK_LABEL[m],
+          onUse: () =>
+            done({ kind: 'talk', mode: m, text: pickTalk(m, t.persona, store.s.rng, store.s.shift) }),
         }));
 
+      // передать старшему: тихий выход, который чего-то стоит.
+      // «Архивариус» делает его бесплатным — в этом вся его суть.
+      const free = !!approach.duoRules().freeEscalate;
       this.term.showConsole({
         tools,
         talk,
+        pass:
+          store.s.shift >= 2
+            ? {
+                label: 'Передать старшему',
+                hint: free ? 'без потерь' : '−15 с · план и доверие',
+                onUse: () => done({ kind: 'pass' }),
+              }
+            : undefined,
         answer: { label: 'Ответить по существу', onUse: () => done({ kind: 'answer' }) },
-        suspects: t.fixes.length,
+        // «Диспетчер»: показываем, сколько подозреваемых реально осталось
+        suspects: approach.duoRules().xray
+          ? Math.max(1, t.fixes.length - Math.min(t.used.size, t.fixes.length - 1))
+          : t.fixes.length,
       });
     });
   }
@@ -1430,13 +1603,36 @@ export class Director {
       // Между ночами Алёна что-то в себе меняет — это единственный способ
       // игрока влиять на правила напрямую.
       const next = (): void => showHabitPick(store.s.shift + 1, () => void this.startNight(store.s.shift + 1));
+      // Связка двух манер — с четвёртой ночи и только за настоящий вклад
+      const duoStep = (): void => {
+        const d = approach.settleDuo(store.s.shift);
+        if (d) showDuo(d, next);
+        else next();
+      };
+      // Переучивание: если ночь прошла против вашей манеры, Света это видит
+      const retrainStep = (): void => {
+        const from = approach.current;
+        const to = from ? approach.canRetrain(store.s.shift) : null;
+        if (from && to) {
+          showRetrain(from, to, (take) => {
+            if (take) {
+              if (from.clause) codex.apply([{ kind: 'strike', clause: from.clause }]);
+              approach.retrain(to);
+              if (to.clause) codex.apply([{ kind: 'reveal', clause: to.clause }]);
+              store.apply({ scales: { kpi: -8, stress: -10 } });
+              this.seenScenes.clear();
+            }
+            duoStep();
+          });
+        } else duoStep();
+      };
       // Со второй ночи Света называет то, как вы работаете. С этого момента
       // правила у разных подходов расходятся.
       const a = approach.settle(store.s.shift);
       if (a) {
         if (a.clause) codex.apply([{ kind: 'reveal', clause: a.clause }]);
-        showApproach(a, next);
-      } else next();
+        showApproach(a, retrainStep);
+      } else retrainStep();
     });
   }
 

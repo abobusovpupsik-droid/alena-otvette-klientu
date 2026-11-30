@@ -12,6 +12,7 @@
  */
 import { store } from '../engine/state';
 import type { Rng } from '../engine/rng';
+import { career } from './career';
 
 export interface NightEvent {
   id: string;
@@ -250,7 +251,7 @@ class NightEvents {
     const first = rng.pick(bag);
     this.current.push(first);
     // с пятой ночи иногда два события сразу
-    if (night >= 5 && rng.chance(0.38)) {
+    if ((night >= 5 && rng.chance(0.38)) || career.doubleEvents()) {
       const second = rng.pick(bag.filter((e) => e.id !== first.id));
       if (second) this.current.push(second);
     }

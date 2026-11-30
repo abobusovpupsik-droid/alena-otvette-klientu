@@ -11,6 +11,7 @@
 import { el, clear, esc } from '../ui/dom';
 import { sfx } from '../engine/audio';
 import { store } from '../engine/state';
+import { career } from '../sim/career';
 import { bus, EV } from '../engine/bus';
 import { PATTERNS, type Bullet, type AttackPattern } from './patterns';
 import { BOSSES, type BossAct, type BossDef } from './defs';
@@ -187,6 +188,7 @@ export class BossFight {
     if (this.finished) return;
     this.finished = true;
     this.destroy();
+    career.noteBoss(this.def.id);
     const out = r === 'spare' ? this.def.onSpare : r === 'kill' ? this.def.onKill : this.def.onLose;
     store.apply(out.effects, `Боссфайт: ${this.def.title}`, out.text.filter(Boolean).join(' '));
     this.resolveFn?.(r);

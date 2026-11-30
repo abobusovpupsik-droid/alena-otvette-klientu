@@ -18,6 +18,7 @@ import '../minigames/games2';
 import { notebook, type NoteCat } from '../sim/notebook';
 import { habits } from '../sim/habits';
 import { nightEvents } from '../sim/events';
+import { career } from '../sim/career';
 import { RADIO } from '../data/radio';
 import { el, sleep } from '../ui/dom';
 import { bus, EV } from './bus';
@@ -34,7 +35,8 @@ import { codex } from '../narrative/codex';
 import { CLIENTS } from '../data/clients';
 import { dialoguesForNight } from '../narrative/script';
 import { resolveEnding, buildEpilogue } from '../narrative/endings';
-import { generateTicket, ticketsForNight, type GenOption, type GenTicket } from '../sim/generator';
+import { generateTicket, ticketsForNight, runTool, type FixOption, type GenTicket } from '../sim/generator';
+import { availableTools, toolCost, type Tool } from '../sim/tools';
 import { applyShiftPay, maybeChargeRent } from '../sim/economy';
 import { recordOutcome } from '../sim/client';
 import { cardfile } from '../sim/cardfile';
@@ -90,6 +92,8 @@ export class Director {
   private catEl: HTMLElement | null = null;
   private root: HTMLElement;
   private nightOver = false;
+  private endlessStreak = 0;
+  private endlessFails = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -117,6 +121,7 @@ export class Director {
     store.curStat();
     store.s.horrorBudget = Math.max(0, store.s.horrorBudget - 1);
     this.nightOver = false;
+    this.maxWindows = 0;
     resetStreak();
     notebook.load();
     cardfile.load();
@@ -252,7 +257,8 @@ export class Director {
     if (this.clockTimer !== null) clearInterval(this.clockTimer);
     this.clockTimer = window.setInterval(() => {
       store.s.clockMin = Math.min(480, store.s.clockMin + 1);
-      this.term.setClock(store.s.clockMin);
+      if (career.mode === 'endless') this.term.setScore(this.endlessStreak, career.endlessBest);
+      else this.term.setClock(store.s.clockMin);
       setDread(Math.min(1, store.get('weird') / 100));
     }, 2200);
   }
@@ -395,8 +401,11 @@ export class Director {
   }
 
   /** Сколько окон висит — это видно в строке показателей и это мешает. */
+  private maxWindows = 0;
+
   private syncWindowStat(): void {
     const n = this.wm.count();
+    if (n > this.maxWindows) this.maxWindows = n;
     this.term.setWindows(n);
     if (n >= 4) store.add('stress', 0.5);
   }
@@ -433,8 +442,24 @@ export class Director {
     void saveGame();
   }
 
+  /** Бессменка: очередь не кончается, терпения всё меньше, счёт растёт. */
+  private refillEndless(): void {
+    const streak = this.endlessStreak;
+    const add = 2 + Math.floor(streak / 6);
+    for (let i = 0; i < add; i++) {
+      const t = generateTicket(store.s.rng, Math.min(7, 2 + Math.floor(streak / 5)), this.slots.length + i);
+      t.patience = Math.max(28, Math.round(t.patience * Math.pow(0.965, streak)));
+      this.slots.push(this.toSlot({ kind: 'gen', t }));
+    }
+    this.renderQueue();
+  }
+
   private checkNightEnd(): boolean {
     if (this.nightOver) return true;
+    if (career.mode === 'endless') {
+      if (this.slots.filter((x) => !x.done).length <= 2) this.refillEndless();
+      return false;
+    }
     if (this.slots.some((s) => !s.done)) return false;
     this.nightOver = true;
     this.term.setReplyLabel('');
@@ -486,115 +511,246 @@ export class Director {
     this.term.setReplyLabel('читает…');
 
     for (let i = 0; i < t.opening.length; i++) {
-      const line = t.opening[i];
       const last = i === t.opening.length - 1;
       await this.incoming(
         t.name,
-        line,
+        t.opening[i],
         t.weird && last ? 'glitch-text' : undefined,
-        // Запоминающаяся реплика — её можно забрать в блокнот.
         t.noteFor(i) ?? undefined,
       );
     }
 
-    let stage = 1;
-    let guard = 0;
-    while (guard++ < 6) {
-      const opts = stage === 1 ? t.stage1 : t.stage2;
-      const picked = await this.askGen(s, opts);
-      if (!picked) return; // ушёл по таймеру
+    let talked = 0;
+    let attempts = 0;
+    const spend = (sec: number): void => {
+      s.patienceLeft = Math.max(0, s.patienceLeft - sec);
+    };
 
-      await this.sendReply(t.name, picked.text);
+    while (s.patienceLeft > 0 && attempts < 3) {
+      const action = await this.console(s, t, talked);
+      if (!action) return;
 
-      if (picked.probe && stage === 1) {
-        stage = 2;
-        // Пока абонент ходит смотреть — руки заняты чем-то ещё.
-        if (store.s.rng.chance(0.42)) {
-          await this.incoming(t.name, store.s.rng.pick(['секунду, пойду посмотрю', 'ща гляну', 'подождите, схожу']));
+      if (action.kind === 'tool') {
+        const tool = action.tool;
+        spend(toolCost(tool));
+        t.used.add(tool.id);
+        if (tool.id === 'codex') {
+          this.codexView.focusClause(t.problem.codexRef);
+          this.probeLine('СВОД', `открыт пункт ${t.problem.codexRef}`);
+          continue;
+        }
+        if (tool.id === 'reset') {
+          const eff = t.problem.resetEffect ?? 'no';
+          this.probeLine(
+            'СБРОС',
+            eff === 'fix'
+              ? 'сессия перезапущена. абонент пишет: «о, пошло!»'
+              : eff === 'temp'
+                ? 'сессия перезапущена. заработало, но ненадолго — причина осталась'
+                : 'сессия перезапущена. ничего не изменилось',
+          );
+          if (eff === 'fix') {
+            await this.incoming(t.name, t.thanks);
+            store.apply({ scales: { kpi: 8, trust: 10, stress: -1 } });
+            return this.close(s, 'resolved', 'Обращение решено');
+          }
+          continue;
+        }
+        // «Устройство» — это просьба к живому человеку сходить посмотреть.
+        // Пока он ходит, руки заняты чем-то ещё.
+        if (tool.id === 'device' && store.s.rng.chance(0.45)) {
+          await this.incoming(t.name, store.s.rng.pick(['секунду, пойду гляну', 'ща посмотрю', 'подождите, схожу']));
           await this.interlude('абонент отошёл');
         }
-        for (const l of t.probeLines) await this.incoming(t.name, l);
+        this.probeLine(tool.name, runTool(t, tool.id));
         continue;
       }
-      if (picked.correct) {
+
+      if (action.kind === 'talk') {
+        talked++;
+        spend(3);
+        await this.sendReply(t.name, action.text);
+        if (action.mode === 'warm') {
+          await this.incoming(t.name, store.s.rng.pick(t.archetype.filler));
+          store.apply({ scales: { trust: 7, stress: -2, kpi: -1 } });
+          s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + 14);
+        } else if (action.mode === 'joke') {
+          const ok = store.s.rng.chance(0.6 + (t.trust - 50) / 200);
+          await this.incoming(
+            t.name,
+            ok ? store.s.rng.pick(['ахахах ну ладно', 'хорошо сказано', 'смешно. но интернета нет']) : 'Мне не смешно.',
+          );
+          store.apply({ scales: { trust: ok ? 8 : -8, stress: -4, suspicion: 3 } });
+          if (ok) s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + 10);
+        } else {
+          await this.incoming(t.name, t.angry);
+          store.apply({ scales: { trust: -11, suspicion: 4, stress: 3 } });
+          spend(12);
+        }
+        continue;
+      }
+
+      const pick = await this.pickFix(s, t);
+      if (!pick) return;
+      attempts++;
+      await this.sendReply(t.name, pick.text);
+
+      if (pick.correct) {
         await this.incoming(t.name, t.thanks);
-        const bonusByProbe = stage === 2 || habits.has('speedrun') ? 1 : 0.7;
+        const probes = t.used.size;
+        const speed = probes <= 1 ? 1.5 : probes === 2 ? 1.25 : probes === 3 ? 1 : 0.82;
+        const firstTry = attempts === 1 ? 1 : 0.6;
         store.apply({
           scales: {
-            kpi: 7 * bonusByProbe + 2,
-            trust: 9 * bonusByProbe,
+            kpi: Math.round(8 * speed * firstTry),
+            trust: Math.round(10 * speed * firstTry),
             stress: -1,
+            money: Math.round(40 * speed),
           },
         });
-        return this.close(s, stage === 2 ? 'resolved' : 'resolved', 'Обращение решено');
+        if (probes <= 2 && attempts === 1) {
+          toast({ text: probes === 1 ? 'С одной проверки. Чисто' : 'С двух проверок. Чисто', icon: '◆', kind: 'good' });
+          store.flag('skill.clean_diag');
+        }
+        return this.close(s, 'resolved', 'Обращение решено');
       }
-      if (picked.escalate) {
-        await this.incoming(t.name, 'Ладно. Передавайте.');
-        store.apply({ scales: { kpi: -5, relTeam: -3, suspicion: 3 } });
-        return this.close(s, 'escalated', 'Передано старшему оператору');
+
+      await this.incoming(t.name, store.s.rng.pick([t.angry, 'я это уже делал', 'не помогло. совсем']));
+      store.apply({ scales: { trust: -9, kpi: -3, stress: 3 } });
+      if (career.oneShot()) {
+        store.apply({ scales: { kpi: -5 } });
+        return this.close(s, 'complaint', 'Диагноз неверен · обращение закрыто');
       }
-      if (picked.close) {
-        store.apply({ scales: { kpi: -3, trust: -6 } });
-        return this.close(s, 'resolvedSlow', 'Обращение закрыто оператором');
-      }
-      if (picked.rude) {
-        await this.incoming(t.name, t.angry);
-        store.apply({ scales: { trust: -12, kpi: -3, suspicion: 4, stress: 3 } });
-        if (store.s.rng.chance(0.55)) return this.close(s, 'complaint', 'Зарегистрирована жалоба');
-        stage = 2;
-        continue;
-      }
-      if (picked.warm) {
-        await this.incoming(t.name, store.s.rng.pick(t.archetype.filler));
-        store.apply({ scales: { trust: 6, stress: -2, kpi: -1 } });
-        stage = 2;
-        continue;
-      }
-      if (picked.joke) {
-        const ok = store.s.rng.chance(0.62 + (t.trust - 50) / 200);
-        await this.incoming(t.name, ok ? store.s.rng.pick(['ахахах ну ладно', 'хорошо сказано', 'смешно. но интернета нет']) : 'Мне не смешно.');
-        store.apply({ scales: { trust: ok ? 7 : -7, stress: -4, suspicion: 3, kpi: -1 } });
-        stage = 2;
-        continue;
-      }
-      // пустышка
-      await this.incoming(t.name, store.s.rng.pick([t.angry, 'я это уже пробовал', 'не помогло']));
-      store.apply({ scales: { trust: -7, kpi: -2, stress: 2 } });
-      stage = 2;
+      spend(10);
+      t.fixes = t.fixes.filter((f) => f.problemId !== pick.problemId);
+      if (!t.fixes.length) break;
     }
-    return this.close(s, 'resolvedSlow', 'Обращение закрыто по таймауту');
+
+    if (s.patienceLeft <= 0) return;
+    store.apply({ scales: { kpi: -4, trust: -8 } });
+    return this.close(s, 'resolvedSlow', 'Обращение закрыто без решения');
   }
 
-  private askGen(s: Slot, opts: GenOption[]): Promise<GenOption | null> {
+  private probeLine(name: string, text: string): void {
+    this.term.add({
+      id: lid(),
+      who: 'sys',
+      name: '',
+      kind: 'sys',
+      time: store.s.clockMin,
+      text: `**${name}** · ${text}`,
+    });
+    const node = this.term.root.querySelector('.log .sysline:last-child');
+    node?.classList.add('probe');
+    sfx.queued();
+  }
+
+  /** Пульт: ждём действия игрока или ухода абонента. */
+  private console(
+    s: Slot,
+    t: GenTicket,
+    talked: number,
+  ): Promise<
+    | { kind: 'tool'; tool: Tool }
+    | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string }
+    | { kind: 'answer' }
+    | null
+  > {
     return new Promise((res) => {
       let settled = false;
-      const total = s.patienceTotal;
-      const tick = () => {
+      type Act = { kind: 'tool'; tool: Tool } | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string } | { kind: 'answer' } | null;
+      const done = (v: Act): void => {
         if (settled) return;
-        if (total > 0) {
-          this.term.setReplyLabel('ваш ответ', { left: s.patienceLeft, total });
+        settled = true;
+        res(v);
+      };
+      const tick = (): void => {
+        if (settled) return;
+        if (s.patienceTotal > 0) {
+          this.term.setReplyLabel('пульт оператора', { left: s.patienceLeft, total: s.patienceTotal });
+          if (s.patienceLeft <= 0) {
+            done(null);
+            return;
+          }
+        } else this.term.setReplyLabel('пульт оператора');
+        requestAnimationFrame(tick);
+      };
+      tick();
+
+      const tools = availableTools(store.s.shift).map((tool) => ({
+        id: tool.id,
+        name: tool.name,
+        hint: tool.id === 'swallow' ? t.problem.hint.slice(0, 0) + tool.hint : tool.hint,
+        cost: toolCost(tool),
+        used: t.used.has(tool.id),
+        disabled: toolCost(tool) > s.patienceLeft,
+        onUse: () => done({ kind: 'tool', tool }),
+      }));
+
+      const pools: Record<'warm' | 'joke' | 'press', string[]> = {
+        warm: [
+          'Я с вами, пока не разберёмся. Давайте по шагам.',
+          'Понимаю, это бесит. Сейчас посмотрю, что у вас на линии.',
+          'Вы не виноваты, такое бывает чаще, чем кажется.',
+        ],
+        joke: [
+          'Если бы оборудование умело жаловаться, оно бы тоже написало.',
+          'Три часа ночи — лучшее время чинить интернет. Никто не мешает.',
+          'Сейчас найдём. Оно всегда где-то рядом и всегда не там.',
+        ],
+        press: ['Давайте быстрее, у меня очередь.', 'Я повторяю третий раз.', 'Это написано в инструкции на первой странице.'],
+      };
+      const talkPool: { label: string; mode: 'warm' | 'joke' | 'press' }[] = [
+        { label: 'Поддержать', mode: 'warm' },
+        { label: 'Пошутить', mode: 'joke' },
+        { label: 'Надавить', mode: 'press' },
+      ];
+      const talk = talkPool
+        .filter((x) => talked < 2 || x.mode === 'press')
+        .map((x) => ({
+          label: x.label,
+          onUse: () => done({ kind: 'talk', mode: x.mode, text: store.s.rng.pick(pools[x.mode]) }),
+        }));
+
+      this.term.showConsole({
+        tools,
+        talk,
+        answer: { label: 'Ответить по существу', onUse: () => done({ kind: 'answer' }) },
+        suspects: t.fixes.length,
+      });
+    });
+  }
+
+  /** Выбор решения из списка настоящих решений всех подозреваемых. */
+  private pickFix(s: Slot, t: GenTicket): Promise<FixOption | null> {
+    return new Promise((res) => {
+      let settled = false;
+      const tick = (): void => {
+        if (settled) return;
+        if (s.patienceTotal > 0) {
+          this.term.setReplyLabel('ваш ответ', { left: s.patienceLeft, total: s.patienceTotal });
           if (s.patienceLeft <= 0) {
             settled = true;
             res(null);
             return;
           }
-        } else this.term.setReplyLabel('ваш ответ');
+        }
         requestAnimationFrame(tick);
       };
       tick();
       this.term.showOptions(
-        opts.map((o) => ({
-          text: o.text,
-          rare: o.rare,
+        t.fixes.map((f) => ({
+          text: f.text,
           onPick: () => {
             if (settled) return;
             settled = true;
-            res(o);
+            res(f);
           },
         })),
       );
     });
   }
+
 
   // ═══════════════════════════ сюжетное обращение
 
@@ -793,11 +949,31 @@ export class Director {
     this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone, time: store.s.clockMin, text: label });
     if (outcome === 'complaint') {
       sfx.complaint();
-      store.apply({ scales: { kpi: -5, suspicion: 5, stress: 4 } });
+      const m = career.complaintMul();
+      store.apply({ scales: { kpi: -5 * m, suspicion: 5 * m, stress: 4 } });
     } else if (outcome === 'thanks') {
       sfx.resolved();
       store.apply({ scales: { stress: -4 } });
     } else if (outcome === 'resolved') sfx.resolved();
+
+    if (career.mode === 'endless') {
+      if (outcome === 'resolved' || outcome === 'thanks') {
+        this.endlessStreak++;
+        career.endlessRecord(this.endlessStreak);
+        this.term.setScore(this.endlessStreak, career.endlessBest);
+      } else {
+        this.endlessFails++;
+        if (this.endlessFails >= 3 || store.get('stress') >= 100) {
+          this.nightOver = true;
+          this.term.add({
+            id: lid(), who: 'sys', name: '', kind: 'beat', time: store.s.clockMin,
+            text: `БЕССМЕНКА ОКОНЧЕНА · ${this.endlessStreak} ПОДРЯД · РЕКОРД ${career.endlessBest}`,
+          });
+          this.term.action('К началу', () => location.reload());
+          return;
+        }
+      }
+    }
 
     this.renderQueue();
     await sleep(500);
@@ -903,6 +1079,15 @@ export class Director {
     const rent = maybeChargeRent();
     const pay = applyShiftPay();
     codex.nightlyDrift(store.s.shift);
+    if (career.codexDrift()) codex.apply([{ kind: 'selfwrite', after: `night${Math.min(6, store.s.shift)}.end` }]);
+    career.noteShift();
+    const st = store.curStat();
+    if (!st.complaints) career.mark('ch.nocomplaints');
+    if (notebook.count() >= 20) career.mark('ch.notes20');
+    if (notebook.count() >= 60) career.mark('ch.notes60');
+    if (cardfile.count() >= 30) career.mark('ch.cards30');
+    if (this.maxWindows <= 2) career.mark('ch.nowindow');
+    career.checkChallenges();
     void saveGame();
 
     const last = store.s.shift >= TOTAL_NIGHTS;
@@ -935,6 +1120,15 @@ export class Director {
     };
     await recordRun(rec);
     store.s.runs.unshift(rec);
+    career.noteEnding(e.id);
+    if (store.get('money') >= 42000) career.mark('ch.free');
+    if (store.get('money') < 0) career.mark('ch.debt');
+    if (store.s.axes.status === 'fired') career.mark('ch.fired');
+    if (store.s.axes.weird === 'wolves') career.mark('ch.wolves');
+    if (career.mode === 'daily') career.mark('ch.daily');
+    const regs = ['major.valery_knows_name', 'major.nina_resolved', 'major.kiryuha_dev', 'major.arkady_closed', 'major.zhanna_cat', 'major.gleb_offer_declined'].filter((f) => store.has(f)).length;
+    if (regs >= 4) career.mark('ch.regulars4');
+    career.checkChallenges();
     bus.emit(EV.ending, e.id);
     duck(0.45, 1.2);
     showEnding({

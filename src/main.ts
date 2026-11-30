@@ -13,10 +13,11 @@ import { Director, NIGHT_TITLES, TOTAL_NIGHTS } from './engine/director';
 import { codex } from './narrative/codex';
 import { syncWeirdClass } from './horror/glitch';
 import { randomSeed, dailySeed, seedFromString } from './engine/rng';
-import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, showHabitPick } from './ui/panels';
+import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, openChallenges, showHabitPick } from './ui/panels';
 import { TOTAL_ENDINGS } from './narrative/endings';
 import { notebook } from './sim/notebook';
 import { habits } from './sim/habits';
+import { career, RANKS } from './sim/career';
 import { bus } from './engine/bus';
 import type { Difficulty } from './narrative/types';
 
@@ -88,6 +89,7 @@ const mug = deskItem('☕', 'кружка', () => {
 const radio = deskItem('📻', 'радио', () => bus.emit('ui:radio'));
 const dossier = deskItem('🗂', 'досье', () => openDossier());
 const cards = deskItem('🗃', 'картотека', () => openCardFile());
+const badge = deskItem('🎖', 'личное дело', () => openChallenges());
 const note = deskItem('📓', 'блокнот', () => openNotebook());
 const ledger = deskItem('📋', 'разбор', () => openLedger());
 const gear = deskItem('⚙', 'настройки', () => openSettings());
@@ -97,7 +99,7 @@ ticker.innerHTML =
   `перерыв 15 минут фиксируется в системе · рабочее место 7 выведено из эксплуатации 15.11 · ` +
   `на территории промзоны замечены волки · спасибо за вашу работу · <b>ЛАСТОЧКА ТЕЛЕКОМ</b> · ` +
   `оцените, пожалуйста, качество обслуживания · </span>`;
-plate.append(mug, radio, note, cards, dossier, ledger, ticker, gear);
+plate.append(mug, radio, note, cards, badge, dossier, ledger, ticker, gear);
 
 // бегущая строка подхватывает происшествия текущей ночи
 const BASE_TICKER =
@@ -123,10 +125,15 @@ async function boot(): Promise<void> {
   const runs = await loadRuns();
   store.s.runs = runs;
   store.s.ngPlus = runs.length;
+  career.load();
+  notebook.load();
 
   const screen = el('div', 'boot');
   let diff: Difficulty = store.settings.difficulty;
   let seed = randomSeed();
+  let rank = career.maxRank;
+  let mode: 'career' | 'endless' | 'daily' = 'career';
+  const endlessOpen = career.done('c_endings5');
   const canContinue = await hasSave();
 
   const render = (): void => {
@@ -166,6 +173,56 @@ async function boot(): Promise<void> {
     }
     inner.appendChild(row);
 
+    // ── режим
+    if (career.runsDone > 0) {
+      const modeRow = el('div', 'boot-row');
+      const modes: [typeof mode, string, string, boolean][] = [
+        ['career', 'Карьера', 'Семь ночей, сюжет, финал.', true],
+        ['endless', 'Бессменка', 'Очередь не кончается. Три промаха — конец. Рекорд сохраняется.', endlessOpen],
+        ['daily', 'Смена дня', 'Один заход на сегодняшнем сиде. У всех одинаковая ночь.', true],
+      ];
+      for (const [id, name, desc, open] of modes) {
+        const b = el('button', `diff${mode === id ? ' on' : ''}`);
+        b.innerHTML =
+          `<b>${esc(name)}</b><span>${esc(open ? desc : 'откроется после пяти разных финалов')}</span>`;
+        if (!open) b.style.opacity = '0.4';
+        b.onclick = () => {
+          if (!open) return;
+          sfx.click();
+          mode = id;
+          if (id === 'daily') seed = dailySeed();
+          render();
+        };
+        modeRow.appendChild(b);
+      }
+      inner.appendChild(modeRow);
+
+      // ── разряд
+      const rr = el('div', 'seedrow');
+      rr.appendChild(document.createTextNode('разряд:'));
+      for (const r of RANKS) {
+        if (r.n > career.maxRank) continue;
+        const b = el('button', 'minibtn');
+        b.textContent = String(r.n);
+        if (rank === r.n) {
+          b.style.borderColor = 'var(--magenta)';
+          b.style.color = 'var(--magenta)';
+        }
+        b.title = `${r.title} — ${r.rule}`;
+        b.onclick = () => {
+          sfx.click();
+          rank = r.n;
+          render();
+        };
+        rr.appendChild(b);
+      }
+      const rname = el('span');
+      rname.style.cssText = 'color:var(--ink-2)';
+      rname.textContent = `${career.rankTitle(rank)} · ${RANKS[rank - 1].rule}`;
+      rr.appendChild(rname);
+      inner.appendChild(rr);
+    }
+
     const sr = el('div', 'seedrow');
     const input = el('input') as HTMLInputElement;
     input.value = String(seed);
@@ -203,7 +260,9 @@ async function boot(): Promise<void> {
       startRoomTone();
       startTrack();
       await clearSave();
-      store.reset(seed, diff, { runs, ngPlus: runs.length });
+      career.rank = rank;
+      career.mode = mode;
+      store.reset(mode === 'daily' ? dailySeed() : seed, diff, { runs, ngPlus: runs.length });
       codex.reset();
       habits.reset();
       syncWeirdClass();
@@ -228,6 +287,11 @@ async function boot(): Promise<void> {
         void director.startNight(store.s.shift);
       };
       acts.appendChild(cont);
+    }
+    if (career.shiftsDone > 0) {
+      const ch = el('button', 'bigbtn ghost', `Личное дело · ${career.doneCount()}/${30}`);
+      ch.onclick = () => openChallenges();
+      acts.appendChild(ch);
     }
     if (runs.length) {
       const gal = el('button', 'bigbtn ghost', `Финалы · ${new Set(runs.map((r) => r.endingId)).size}`);
@@ -265,7 +329,7 @@ window.addEventListener('keydown', unlock);
 
 // отладочный мост (используется визуальным QA)
 (window as unknown as Record<string, unknown>).__alena = {
-  store, director, codex, notebook, habits, bus, openNotebook, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
+  store, director, codex, notebook, habits, career, bus, openNotebook, openChallenges, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
 };
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

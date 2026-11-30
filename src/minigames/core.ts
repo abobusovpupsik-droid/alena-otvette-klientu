@@ -16,6 +16,7 @@ import { sfx } from '../engine/audio';
 import { Rng } from '../engine/rng';
 import { store } from '../engine/state';
 import { habits } from '../sim/habits';
+import { career } from '../sim/career';
 
 export interface MiniCtx {
   rng: Rng;
@@ -112,6 +113,8 @@ export function playMini(host: HTMLElement, game: MiniGame): Promise<MiniResult>
         /* игнорируем */
       }
       streak = ok ? streak + 1 : 0;
+      career.noteMini(game.id, ok);
+      if (streak >= 10) career.mark('ch.mini10');
       if (ok) sfx.resolved();
       else sfx.bad();
 

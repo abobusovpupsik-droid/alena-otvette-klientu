@@ -15,7 +15,10 @@ import { ALL_DIALOGUES, dialoguesForNight } from '../src/narrative/script/index'
 import { ENDINGS, EPILOGUES, TOTAL_ENDINGS } from '../src/narrative/endings';
 import { Codex } from '../src/narrative/codex';
 import { CHAPTERS, ADVICE_MAP, SELF_WRITTEN } from '../src/data/codex';
-import { ARCHETYPES, PROBLEMS, QUIRKS, WEIRD_LINES } from '../src/data/archetypes';
+import { ARCHETYPES, QUIRKS, WEIRD_LINES } from '../src/data/archetypes';
+import { PROBLEMS, SYMPTOMS } from '../src/data/problems';
+import { TOOLS } from '../src/sim/tools';
+import { career, CHALLENGES, RANKS } from '../src/sim/career';
 import { BOSSES } from '../src/bosses/defs';
 import { PATTERNS } from '../src/bosses/patterns';
 import { HORROR_SCENES } from '../src/horror/triggers';
@@ -160,27 +163,61 @@ for (const d of ALL_DIALOGUES)
 
 // ═══════════════════ 4. процедурные обращения решаемы
 
-group('4. Процедурные обращения');
+group('4. Диагностика');
 check(`архетипов ≥ 8`, ARCHETYPES.length >= 8, String(ARCHETYPES.length));
-check(`неисправностей ≥ 10`, PROBLEMS.length >= 10, String(PROBLEMS.length));
-check(`причуд ≥ 10`, QUIRKS.length >= 10, String(QUIRKS.length));
+check(`неисправностей ≥ 20`, PROBLEMS.length >= 20, String(PROBLEMS.length));
+check(`причуд ≥ 15`, QUIRKS.length >= 15, String(QUIRKS.length));
 check(`странных реплик ≥ 5`, WEIRD_LINES.length >= 5, String(WEIRD_LINES.length));
 
 const cx = new Codex();
+const byGroup: Record<string, number> = {};
 for (const pr of PROBLEMS) {
-  check(`${pr.id}: есть улики`, pr.clues.length >= 2, String(pr.clues.length));
-  check(`${pr.id}: есть уточняющий вопрос и ответ на него`, !!pr.probe && !!pr.probeAnswer);
-  check(`${pr.id}: есть верное решение`, pr.fix.length > 25);
-  check(`${pr.id}: есть ≥ 3 правдоподобных неверных`, pr.decoys.length >= 3, String(pr.decoys.length));
-  check(`${pr.id}: верное решение не совпадает с неверными`, !pr.decoys.includes(pr.fix));
+  byGroup[pr.group] = (byGroup[pr.group] ?? 0) + 1;
+  check(`${pr.id}: есть решение`, pr.fix.length > 30);
+  check(`${pr.id}: есть подсказка`, pr.hint.length > 15);
   check(`${pr.id}: ссылка на пункт Свода существует`, !!cx.clause(pr.codexRef), pr.codexRef);
+  const sig = Object.keys(pr.signals);
+  check(`${pr.id}: ≥ 4 инструмента что-то показывают`, sig.length >= 4, String(sig.length));
+  for (const k of sig) check(`${pr.id}: инструмент «${k}» существует`, TOOLS.some((t) => t.id === k));
 }
-// таблица кодов покрывает технические неисправности
-const codeTable = CHAPTERS.flatMap((c) => c.articles).find((a) => a.n === 19)?.table;
-check('в Своде есть таблица кодов неисправностей', !!codeTable);
-check('в таблице ≥ 7 строк', (codeTable?.rows.length ?? 0) >= 7, String(codeTable?.rows.length));
+console.log('  групп жалоб: ' + Object.entries(byGroup).map(([k, v]) => `${k}:${v}`).join(' · '));
+for (const [g, n] of Object.entries(byGroup))
+  check(`в группе «${g}» ≥ 2 подозреваемых`, n >= 2, String(n));
 
-// генератор: 400 прогонов, в каждом должен быть ровно один верный ответ
+// у каждой группы есть симптомы, не выдающие причину
+for (const g of Object.keys(byGroup)) {
+  const syms = SYMPTOMS[g as keyof typeof SYMPTOMS];
+  check(`у группы «${g}» ≥ 3 формулировки жалобы`, syms && syms.length >= 3);
+}
+
+// КЛЮЧЕВОЕ: внутри каждой группы инструменты должны различать причины
+for (const [g, n] of Object.entries(byGroup)) {
+  if (n < 2) continue;
+  const list = PROBLEMS.filter((p) => p.group === g);
+  for (let a = 0; a < list.length; a++)
+    for (let b2 = a + 1; b2 < list.length; b2++) {
+      const A = list[a];
+      const B = list[b2];
+      const distinguishing = TOOLS.filter((t) => {
+        const sa = A.signals[t.id];
+        const sb = B.signals[t.id];
+        return sa && sb && sa !== sb;
+      });
+      check(
+        `${A.id} ↔ ${B.id}: есть инструмент, который их различает`,
+        distinguishing.length >= 1,
+        `${A.id}/${B.id}`,
+      );
+    }
+}
+
+check(`инструментов ≥ 6`, TOOLS.length >= 6, String(TOOLS.length));
+for (const t of TOOLS) {
+  check(`инструмент ${t.id}: есть название и подсказка`, t.name.length > 2 && t.hint.length > 10);
+  check(`инструмент ${t.id}: цена 3–12 секунд`, t.cost >= 3 && t.cost <= 12, String(t.cost));
+}
+
+// генератор: 400 прогонов
 store.s.difficulty = 'normal';
 let gens = 0;
 let badGens = 0;
@@ -189,16 +226,21 @@ for (let seed = 1; seed <= 400; seed++) {
   const night = (seed % NIGHTS) + 1;
   const t = generateTicket(rng, night, seed);
   gens++;
-  const correct = t.stage2.filter((o) => o.correct).length;
-  const probes = t.stage1.filter((o) => o.probe).length;
-  if (correct !== 1 || probes !== 1) badGens++;
-  if (t.opening.length < 2 || t.stage1.length < 3 || t.stage2.length < 3) badGens++;
-  if (t.patience <= 0) badGens++;
+  const correct = t.fixes.filter((o) => o.correct).length;
+  if (correct !== 1) badGens++;
+  if (t.fixes.length < 2) badGens++;
+  if (t.opening.length < 2) badGens++;
+  if (t.patience < 25) badGens++;
+  // в завязке не должно быть прямого указания на причину
+  if (t.opening.some((l) => l.includes(t.problem.fix.slice(0, 20)))) badGens++;
 }
-check('в каждом сгенерированном обращении ровно один верный ответ и один уточняющий вопрос', badGens === 0, `${badGens} из ${gens}`);
+check('в каждом обращении ровно одно верное решение и ≥ 2 варианта', badGens === 0, `${badGens} из ${gens}`);
 console.log(`  проверено сгенерированных обращений: ${gens}`);
 
-// детерминизм: один сид — одно обращение
+// инструмент действительно возвращает разное для разных причин
+const probeDiff = PROBLEMS.filter((p) => p.signals.line).length;
+check('у большинства неисправностей «ЛИНИЯ» что-то показывает', probeDiff >= PROBLEMS.length * 0.7, String(probeDiff));
+
 const a1 = generateTicket(new Rng(4242), 3, 1);
 const a2 = generateTicket(new Rng(4242), 3, 1);
 check('генератор детерминирован по сиду', JSON.stringify(a1.opening) === JSON.stringify(a2.opening));
@@ -407,6 +449,34 @@ for (const r of RADIO) {
 }
 const day1 = RADIO.filter((r) => (r.fromNight ?? 1) <= 1 && !r.needs);
 check('в первую ночь есть что послушать (≥ 5)', day1.length >= 5, String(day1.length));
+
+group('7f2. Карьера');
+console.log(`  разрядов: ${RANKS.length} · испытаний: ${CHALLENGES.length}`);
+check('разрядов ≥ 6', RANKS.length >= 6, String(RANKS.length));
+check('испытаний ≥ 25', CHALLENGES.length >= 25, String(CHALLENGES.length));
+const chid = new Set<string>();
+for (const c of CHALLENGES) {
+  check(`${c.id}: уникально`, !chid.has(c.id));
+  chid.add(c.id);
+  check(`${c.id}: есть название и описание`, c.title.length > 3 && c.desc.length > 10);
+}
+for (const r of RANKS) {
+  check(`разряд ${r.n}: есть название и правило`, r.title.length > 5 && r.rule.length > 15);
+}
+career.wipe();
+check('на старте доступен только первый разряд', career.maxRank === 1);
+career.rank = 1;
+career.noteEnding('e_test');
+check('пройденная неделя открывает следующий разряд', career.maxRank === 2);
+check('финал записан', career.endings.size === 1);
+career.rank = 6;
+check('шестой разряд удваивает жалобы', career.complaintMul() === 2);
+check('шестой разряд закрывает обращение с первой ошибки', career.oneShot());
+career.rank = 3;
+check('третий разряд режет терпение', career.patienceMul() < 1);
+career.rank = 5;
+check('пятый разряд удлиняет очередь', career.ticketsMul() > 1);
+career.wipe();
 
 group('7g. Картотека');
 cardfile.wipe();

@@ -51,12 +51,28 @@ await page.waitForSelector('.qitem', { timeout: 15000 });
 await sleep(1600);
 await shot('r02-desk');
 
-// открываем первое обращение
+// открываем первое обращение — теперь здесь пульт оператора
 const q = await page.$$('.qitem');
 if (q.length) await q[0].click();
-await page.waitForSelector('.opt', { timeout: 20000 }).catch(() => {});
+await page.waitForSelector('.cons-tool', { timeout: 20000 }).catch(() => {});
 await sleep(1400);
 await shot('r03-dialog');
+
+// пользуемся проверками: линия и устройство
+for (const name of ['ЛИНИЯ', 'СЧЁТ']) {
+  const btns = await page.$$('.cons-tool');
+  for (const bt of btns) {
+    const t = await bt.innerText().catch(() => '');
+    if (t.includes(name)) { await bt.click().catch(() => {}); break; }
+  }
+  await sleep(1200);
+}
+await shot('r03b-probes');
+
+// открываем список решений
+await clickText('.cons-answer', 'Ответить', 6000);
+await sleep(900);
+await shot('r03c-fixes');
 
 // свод правил: таблица кодов
 await page.evaluate(() => {
@@ -89,6 +105,20 @@ await sleep(500);
 await shot('r07-popups');
 await page.evaluate(() => window.__alena.director.wm.closeAll());
 await sleep(400);
+
+// личное дело
+await page.evaluate(() => {
+  const c = window.__alena.career;
+  c.shiftsDone = 9; c.runsDone = 2; c.maxRank = 4; c.rank = 2;
+  c.endlessBest = 14;
+  ['c_first','c_week','c_clean','c_nocomplaints','c_notes20','c_endings5','c_radio'].forEach((x) => c.flags.add('done.' + x));
+  c.endings = new Set(['a','b','c','d','e','f']);
+  window.__alena.openChallenges();
+});
+await sleep(800);
+await shot('r15-career');
+await page.evaluate(() => document.querySelectorAll('.sheet').forEach((x) => x.remove()));
+await sleep(300);
 
 // микроигры: заставка и сама игра
 for (const id of ['patch', 'findcode', 'reboot', 'captcha', 'typing', 'cat', 'phish', 'tune']) {

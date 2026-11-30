@@ -16,6 +16,7 @@ import { saveSettings } from '../engine/save';
 import { notebook, CAT_COLOR, CAT_LABEL, type NoteCat } from '../sim/notebook';
 import { habits, type Habit } from '../sim/habits';
 import { cardfile } from '../sim/cardfile';
+import { career, CHALLENGES, RANKS } from '../sim/career';
 import { nightEvents } from '../sim/events';
 import type { ScaleId } from '../narrative/types';
 
@@ -70,6 +71,7 @@ const TABS = (): { label: string; on?: boolean; go: () => void }[] => [
   { label: 'Досье', go: openDossier },
   { label: 'Блокнот', go: openNotebook },
   { label: 'Картотека', go: openCardFile },
+  { label: 'Испытания', go: openChallenges },
   { label: 'Разбор решений', go: openLedger },
   { label: 'Финалы', go: openGallery },
   { label: 'Настройки', go: openSettings },
@@ -177,7 +179,7 @@ export function openDossier(): void {
 
 export function openLedger(): void {
   const tabs = TABS();
-  tabs[3].on = true;
+  tabs[4].on = true;
   host().appendChild(
     sheet(
       'Разбор решений',
@@ -353,11 +355,81 @@ export function openCardFile(): void {
   );
 }
 
+// ═══════════════════════ испытания
+
+export function openChallenges(): void {
+  const tabs = TABS();
+  tabs[3].on = true;
+  career.load();
+  host().appendChild(
+    sheet(
+      'Личное дело',
+      (b) => {
+        const head = el('div');
+        head.style.cssText =
+          'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;font-family:var(--f-mono);font-size:11px';
+        const chip = (t: string, c: string): string =>
+          `<span style="padding:5px 10px;border:1px solid ${c};color:${c}">${esc(t)}</span>`;
+        head.innerHTML =
+          chip(`разряд ${career.rank} · ${career.rankTitle()}`, 'var(--magenta)') +
+          chip(`смен сдано: ${career.shiftsDone}`, 'var(--cyan)') +
+          chip(`недель пройдено: ${career.runsDone}`, 'var(--cyan)') +
+          chip(`финалов открыто: ${career.endings.size}`, 'var(--amber)') +
+          chip(`испытаний: ${career.doneCount()} / ${CHALLENGES.length}`, 'var(--mint)') +
+          (career.endlessBest ? chip(`бессменка: ${career.endlessBest}`, 'var(--violet)') : '');
+        b.appendChild(head);
+
+        const rh = el('div');
+        rh.style.cssText =
+          'font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.8px;color:var(--ink-3);text-transform:uppercase;margin-bottom:8px';
+        rh.textContent = 'разряды';
+        b.appendChild(rh);
+        for (const r of RANKS) {
+          const open = r.n <= career.maxRank;
+          const row = el('div');
+          row.style.cssText = `padding:8px 11px;margin-bottom:5px;background:var(--panel-2);border-left:3px solid ${
+            open ? (r.n === career.rank ? 'var(--magenta)' : 'var(--mint)') : 'var(--line-2)'
+          };opacity:${open ? 1 : 0.4}`;
+          row.innerHTML =
+            `<div style="font-size:13.5px;font-weight:700">${r.n}. ${esc(r.title)}${r.n === career.rank ? ' · текущий' : ''}</div>` +
+            `<div style="font-size:12.5px;color:var(--ink-2);line-height:1.45;margin-top:2px">${esc(r.rule)}</div>`;
+          b.appendChild(row);
+        }
+
+        const ch = el('div');
+        ch.style.cssText =
+          'font-family:var(--f-mono);font-size:10.5px;letter-spacing:1.8px;color:var(--ink-3);text-transform:uppercase;margin:18px 0 8px';
+        ch.textContent = 'испытания';
+        b.appendChild(ch);
+        const grid = el('div');
+        grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:7px';
+        for (const c of CHALLENGES) {
+          const done = career.done(c.id);
+          const card = el('div');
+          card.style.cssText = `padding:9px 11px;background:var(--panel-2);border-left:3px solid ${
+            done ? 'var(--mint)' : 'var(--line-2)'
+          };opacity:${done ? 1 : 0.62}`;
+          card.innerHTML =
+            `<div style="font-size:13px;font-weight:700;display:flex;gap:6px;align-items:baseline">` +
+            `<span style="color:${done ? 'var(--mint)' : 'var(--ink-3)'}">${done ? '★' : '☆'}</span>${esc(c.title)}</div>` +
+            `<div style="font-size:12px;color:var(--ink-2);line-height:1.4;margin-top:2px">${esc(c.desc)}</div>` +
+            (c.unlocks
+              ? `<div style="font-family:var(--f-mono);font-size:10px;color:var(--amber);margin-top:4px">открывает: ${esc(c.unlocks)}</div>`
+              : '');
+          grid.appendChild(card);
+        }
+        b.appendChild(grid);
+      },
+      tabs,
+    ),
+  );
+}
+
 // ═══════════════════════ галерея финалов
 
 export function openGallery(): void {
   const tabs = TABS();
-  tabs[4].on = true;
+  tabs[5].on = true;
   host().appendChild(
     sheet(
       'Финалы',
@@ -411,7 +483,7 @@ const TONE_COLOR: Record<string, string> = {
 
 export function openSettings(): void {
   const tabs = TABS();
-  tabs[5].on = true;
+  tabs[6].on = true;
   host().appendChild(
     sheet(
       'Настройки',

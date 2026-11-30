@@ -173,6 +173,11 @@ export class Terminal {
     (this.clockEl.querySelector('.sv') as HTMLElement).textContent = shiftClock(min);
   }
 
+  /** В бессменке вместо часов — счёт подряд решённых. */
+  setScore(n: number, best: number): void {
+    (this.clockEl.querySelector('.sv') as HTMLElement).textContent = `${n} / ${best}`;
+  }
+
   private flashStat(p: { id: ScaleId; d: number }): void {
     const node = this.chips.get(p.id);
     if (!node) return;
@@ -350,6 +355,59 @@ export class Terminal {
             1,
           )}%"></i></span><span>${Math.ceil(timer!.left)}с</span></span>`
         : '');
+  }
+
+  /**
+   * Пульт оператора: проверки, разговор и кнопка ответа по существу.
+   * Проверки стоят секунд чужого терпения — это и есть главная валюта.
+   */
+  showConsole(o: {
+    tools: { id: string; name: string; hint: string; cost: number; used?: boolean; disabled?: boolean; onUse: () => void }[];
+    talk: { label: string; onUse: () => void }[];
+    answer: { label: string; onUse: () => void };
+    suspects: number;
+  }): void {
+    clear(this.replyBody);
+    this.replyBody.className = 'console';
+    this.optionKeys = [];
+
+    const head = el('div', 'cons-head');
+    head.innerHTML =
+      `<span>ПРОВЕРКИ</span><span class="cons-sus">подозреваемых: <b>${o.suspects}</b></span>`;
+    const row = el('div', 'cons-tools');
+    o.tools.forEach((t, i) => {
+      const b = el('button', `cons-tool${t.used ? ' used' : ''}`);
+      b.innerHTML =
+        `<span class="ct-n">${esc(t.name)}</span>` +
+        `<span class="ct-c">${t.used ? '✓' : `−${t.cost}с`}</span>` +
+        `<span class="ct-h">${esc(t.hint)}</span>`;
+      b.disabled = !!t.disabled || !!t.used;
+      b.onclick = () => {
+        sfx.click();
+        t.onUse();
+      };
+      b.onmouseenter = () => sfx.hover();
+      if (!t.used && !t.disabled) this.optionKeys[i] = () => t.onUse();
+      row.appendChild(b);
+    });
+
+    const talkRow = el('div', 'cons-talk');
+    for (const t of o.talk) {
+      const b = el('button', 'cons-say', esc(t.label));
+      b.onclick = () => {
+        sfx.click();
+        t.onUse();
+      };
+      talkRow.appendChild(b);
+    }
+
+    const ans = el('button', 'cons-answer', esc(o.answer.label));
+    ans.onclick = () => {
+      sfx.click();
+      o.answer.onUse();
+    };
+
+    this.replyBody.append(head, row, talkRow, ans);
   }
 
   /** Варианты ответа. Без меток, без пояснений — только реплика. */

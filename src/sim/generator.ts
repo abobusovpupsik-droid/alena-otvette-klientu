@@ -1,48 +1,38 @@
 /**
  * Процедурные обращения.
  *
- * Сборка: архетип (манера) × неисправность (загадка) × причуды (шум).
- * Загадка всегда решаема: улика в тексте, ответ — в таблице Свода.
- * Это и есть «не прям сложно, но и не прям легко»: правильный вариант
- * ничем не подписан, его надо вычислить и сверить с документом.
+ * Новая схема: жалоба общая, подозреваемых несколько, отличить их можно
+ * только инструментами. В финальном списке лежат настоящие решения всех
+ * подозреваемых — ни одной выдуманной пустышки. Ошибиться легко, угадать
+ * тяжело, вычислить — ровно настолько сложно, чтобы было интересно.
  *
- * Переменный график подкрепления: иногда вместо обычного клиента приходит
- * редкий — «автоматическая заявка», «кажется, не туда», фишер или странный.
+ * Награда зависит от того, сколько инструментов потрачено: решить с одной
+ * проверки дороже, чем перебрать все. Но и промахнуться так проще.
  */
 import { Rng } from '../engine/rng';
 import { store } from '../engine/state';
 import { nightEvents } from './events';
+import { career } from './career';
 import {
   ARCHETYPES,
   FIRST_NAMES,
   HANDLES,
   PATRONYMICS,
-  PROBLEMS,
   QUIRKS,
   SURNAME_INITIALS,
   WEIRD_LINES,
   type Archetype,
-  type ProblemDef,
 } from '../data/archetypes';
+import { PROBLEMS, SYMPTOMS, problemsInGroup, type ProblemDef, type SymptomGroup } from '../data/problems';
+import type { ToolId } from './tools';
 
-export interface GenOption {
+export type NoteSpec = { id: string; cat: 'people' | 'absurd' | 'fear' | 'system' | 'warm' };
+
+export interface FixOption {
   text: string;
-  /** правильное решение */
-  correct?: boolean;
-  /** уточняющий вопрос — ведёт ко второй стадии */
-  probe?: boolean;
-  /** грубость */
-  rude?: boolean;
-  /** передать старшему */
-  escalate?: boolean;
-  /** закрыть диалог */
-  close?: boolean;
-  /** не по делу, но по-человечески */
-  warm?: boolean;
-  /** шутка */
-  joke?: boolean;
-  /** редкая реплика (видна при условиях) */
-  rare?: boolean;
+  /** какому подозреваемому принадлежит это решение */
+  problemId: string;
+  correct: boolean;
 }
 
 export interface GenTicket {
@@ -50,116 +40,136 @@ export interface GenTicket {
   name: string;
   handle: string;
   archetype: Archetype;
+  /** настоящая причина */
   problem: ProblemDef;
+  /** кого ещё можно заподозрить по той же жалобе */
+  suspects: ProblemDef[];
+  group: SymptomGroup;
   topic: string;
   aggression: number;
   patience: number;
   trust: number;
-  /** сообщения первой стадии */
   opening: string[];
-  /** какие из них можно записать в блокнот */
-  notes: (null | { id: string; cat: 'people' | 'absurd' | 'fear' | 'system' | 'warm' })[];
-  noteFor(i: number): { id: string; cat: 'people' | 'absurd' | 'fear' | 'system' | 'warm' } | null;
-  /** реакция на уточняющий вопрос */
-  probeLines: string[];
-  /** варианты первой стадии */
-  stage1: GenOption[];
-  /** варианты второй стадии */
-  stage2: GenOption[];
+  notes: (NoteSpec | null)[];
+  noteFor(i: number): NoteSpec | null;
+  /** решения всех подозреваемых, перемешанные */
+  fixes: FixOption[];
+  /** что говорит абонент, когда инструмент ничего не дал */
+  shrug: string;
   thanks: string;
   angry: string;
-  /** подпись в очереди */
   tag?: { text: string; cls?: 'hot' | 'vip' | 'sys' };
   weird: boolean;
+  /** какие инструменты уже использованы */
+  used: Set<ToolId>;
 }
 
 function v(a: Archetype, s: string): string {
   return a.voice ? a.voice(s) : s;
 }
 
+const GROUP_BY_ARCH: Partial<Record<string, SymptomGroup[]>> = {
+  lawyer: ['money'],
+  biz: ['device', 'nolink', 'slow'],
+  granny: ['human', 'nolink', 'device'],
+  teen: ['slow', 'unstable', 'money'],
+  bot: ['nolink', 'unstable', 'slow'],
+  conspiracy: ['weird', 'unstable', 'nolink'],
+  typer: ['human', 'nolink', 'device'],
+};
+
 export function generateTicket(rng: Rng, night: number, index: number): GenTicket {
   const weirdLevel = store.get('weird');
   const arch = pickArchetype(rng, night);
-  const problem = pickProblem(rng, arch, night);
 
-  const name = makeName(rng, arch);
+  // группа жалобы → список подозреваемых → настоящая причина
+  const allowed = GROUP_BY_ARCH[arch.id] ?? (['nolink', 'slow', 'unstable', 'money', 'device', 'human'] as SymptomGroup[]);
+  let group = rng.pick(allowed.filter((g) => (g !== 'weird' ? true : night >= 3)));
+  if (group === 'weird' && night < 3) group = 'nolink';
+  const suspects = problemsInGroup(group).filter((p) => (p.id === 'phish' ? night >= 2 : true));
+  const problem = rng.pick(suspects);
+
+  const name = makeName(rng, arch, problem);
   const handle = `@${rng.pick(HANDLES)}${rng.chance(0.4) ? rng.int(10, 99) : ''}`;
 
-  // ── первая стадия: приветствие + улика + шум
+  // ── завязка: общая жалоба, которая подходит ко всем подозреваемым
   const opening: string[] = [];
-  const notes: GenTicket['notes'] = [];
+  const notes: (NoteSpec | null)[] = [];
   const uid = `${night}_${index}_${rng.int(1000, 9999)}`;
-  const push = (text: string, cat?: 'people' | 'absurd' | 'fear' | 'system' | 'warm'): void => {
+  const push = (text: string, cat?: NoteSpec['cat']): void => {
     opening.push(text);
     notes.push(cat ? { id: `n_${uid}_${opening.length}`, cat } : null);
   };
   push(v(arch, rng.pick(arch.greet)));
-  push(v(arch, rng.pick(problem.clues)));
-  if (rng.chance(0.62)) push(v(arch, rng.pick(arch.filler)), 'people');
-  if (rng.chance(0.34)) push(v(arch, rng.pick(QUIRKS)), 'absurd');
+  push(v(arch, rng.pick(SYMPTOMS[group])));
+  if (rng.chance(0.55)) push(v(arch, rng.pick(arch.filler)), 'people');
+  if (rng.chance(0.3)) push(v(arch, rng.pick(QUIRKS)), 'absurd');
   const weird = weirdLevel > 40 && rng.chance(0.13);
   if (weird) push(rng.pick(WEIRD_LINES), 'fear');
 
-  const probeLines: string[] = [v(arch, problem.probeAnswer)];
-  if (rng.chance(0.34)) probeLines.push(v(arch, rng.pick(arch.filler)));
-
-  // ── варианты
-  const decoys = rng.shuffle(problem.decoys);
-
-  const stage1: GenOption[] = rng.shuffle([
-    { text: problem.probe, probe: true },
-    { text: decoys[0], },
-    { text: 'Перезагрузите, пожалуйста, оборудование и подождите десять минут.' },
-    ...(rng.chance(0.55) ? [{ text: warmLine(rng, arch), warm: true }] : []),
-    ...(rng.chance(0.4) ? [{ text: jokeLine(rng, problem), joke: true }] : []),
-    ...(rng.chance(0.3) ? [{ text: 'Передаю обращение старшему оператору.', escalate: true }] : []),
-  ]);
-
-  const stage2: GenOption[] = rng.shuffle([
-    { text: problem.fix, correct: true },
-    { text: decoys[1] ?? decoys[0] },
-    { text: decoys[2] ?? 'Перезагрузите оборудование.' },
-    ...(rng.chance(0.45) ? [{ text: rudeLine(rng), rude: true }] : []),
-    ...(rng.chance(0.35) ? [{ text: 'Передаю обращение старшему оператору.', escalate: true }] : []),
-    ...(rng.chance(0.22)
-      ? [{ text: 'Спасибо за обращение. Оцените, пожалуйста, качество обслуживания.', close: true }]
-      : []),
-  ]);
-
-  // сложность по ночам: к финалу пустышек больше, а подсказок меньше
-  if (night >= 4 && stage1.length < 6) stage1.push({ text: decoys[3] ?? decoys[0] });
+  // ── финальный список: настоящие решения всех подозреваемых
+  const fixes: FixOption[] = rng
+    .shuffle(suspects)
+    .slice(0, Math.min(5, suspects.length))
+    .map((p) => ({ text: p.fix, problemId: p.id, correct: p.id === problem.id }));
+  if (!fixes.some((f) => f.correct))
+    fixes[rng.int(0, fixes.length - 1)] = { text: problem.fix, problemId: problem.id, correct: true };
 
   const diff = store.s.difficulty;
   const patMul = diff === 'hardcore' ? 0.74 : diff === 'cozy' ? 1.5 : 1;
-  const nightMul = 1 - Math.min(0.3, (night - 1) * 0.055);
+  const nightMul = 1 - Math.min(0.3, (night - 1) * 0.045);
+  // терпения должно хватать примерно на три проверки и ответ
+  const basePatience = Math.max(55, arch.patience);
 
   return {
-    id: `gen_${night}_${index}_${rng.int(1000, 9999)}`,
+    id: `gen_${uid}`,
     name,
     handle,
     archetype: arch,
     problem,
+    suspects,
+    group,
     topic: problem.topic,
     aggression: clamp((arch.aggression + rng.int(-10, 14) + (night - 1) * 3) * nightEvents.aggression(), 0, 100),
-    patience: Math.round(arch.patience * patMul * nightMul * nightEvents.patience()),
+    patience: Math.round(basePatience * patMul * nightMul * nightEvents.patience() * career.patienceMul()),
     trust: clamp(arch.trust + rng.int(-10, 10), 0, 100),
     opening,
     notes,
     noteFor(i: number) {
       return notes[i] ?? null;
     },
-    probeLines,
-    stage1,
-    stage2,
+    fixes,
+    shrug: v(arch, rng.pick(['не знаю, я не смотрел', 'сейчас гляну… вроде ничего', 'а это важно?'])),
     thanks: v(arch, rng.pick(arch.thanks)),
     angry: v(arch, rng.pick(arch.angry)),
     tag: arch.tag,
     weird,
+    used: new Set<ToolId>(),
   };
 }
 
+/** Что покажет инструмент на этом обращении. */
+export function runTool(t: GenTicket, id: ToolId): string {
+  const s = t.problem.signals[id];
+  if (s) return s;
+  return {
+    line: 'линия в норме: сигнал есть, ошибок нет',
+    account: 'по счёту без особенностей, задолженности нет',
+    device: 'абонент говорит, что всё выглядит как обычно',
+    net: 'сеть в норме, адрес получен',
+    history: 'обращений по этому номеру раньше не было',
+    reset: 'сессия перезапущена',
+    codex: 'подходящей статьи не нашлось',
+    swallow: 'у меня недостаточно данных',
+  }[id];
+}
+
+/** Сколько подозреваемых ещё не отсеяно — для подсчёта награды. */
+export function suspectsLeft(t: GenTicket): number {
+  return Math.max(1, t.suspects.length - t.used.size);
+}
+
 function pickArchetype(rng: Rng, night: number): Archetype {
-  // «автоматические заявки» и фишеры редки, но к финалу чаще
   const pool: Archetype[] = [];
   for (const a of ARCHETYPES) {
     let w = 10;
@@ -174,68 +184,17 @@ function pickArchetype(rng: Rng, night: number): Archetype {
   return rng.pick(pool);
 }
 
-function pickProblem(rng: Rng, arch: Archetype, night: number): ProblemDef {
-  let pool = PROBLEMS.filter((p) => {
-    if (p.id === 'phish') return night >= 2;
-    if (p.id === 'guest') return arch.id === 'biz';
-    if (p.id === 'wrong') return arch.id === 'granny' || arch.id === 'poet';
-    if (p.id === 'recalc' || p.id === 'tariff') return arch.id !== 'teen';
-    return true;
-  });
-  if (arch.id === 'bot') pool = PROBLEMS.filter((p) => p.cat === 'tech');
-  if (arch.id === 'lawyer') pool = PROBLEMS.filter((p) => p.cat === 'money');
-  return rng.pick(pool.length ? pool : PROBLEMS);
-}
-
-function makeName(rng: Rng, arch: Archetype): string {
-  if (arch.id === 'teen') return `${rng.pick(['кирюха', 'даня', 'мишап', 'тимыч', 'лёха', 'соня', 'вика'])}_${rng.int(2006, 2013)}`;
+function makeName(rng: Rng, arch: Archetype, p: ProblemDef): string {
+  if (p.id === 'phish') return 'Служба безопасности';
+  if (arch.id === 'teen')
+    return `${rng.pick(['кирюха', 'даня', 'мишап', 'тимыч', 'лёха', 'соня', 'вика'])}_${rng.int(2006, 2013)}`;
   if (arch.id === 'bot') return `МОНИТОРИНГ-${rng.int(100, 999)}`;
   if (arch.id === 'granny') return `${rng.pick(FIRST_NAMES.slice(0, 12))} ${rng.pick(PATRONYMICS)}`;
   if (arch.id === 'lawyer' || arch.id === 'biz')
     return `${rng.pick(FIRST_NAMES)} ${rng.pick(SURNAME_INITIALS)}`;
-  if (arch.id === 'phish' as string) return 'Служба безопасности';
   return rng.chance(0.5)
     ? `${rng.pick(FIRST_NAMES)} ${rng.pick(SURNAME_INITIALS)}`
     : `${rng.pick(FIRST_NAMES)} ${rng.pick(PATRONYMICS)}`;
-}
-
-function warmLine(rng: Rng, arch: Archetype): string {
-  const pool = [
-    'Я с вами, пока не разберёмся. Давайте по шагам.',
-    'Понимаю, это бесит. Сейчас посмотрю, что у вас на линии.',
-    'Вы не виноваты, такое бывает чаще, чем кажется.',
-    'Давайте без официоза. Что видите на экране прямо сейчас?',
-  ];
-  if (arch.id === 'granny') pool.push('Не торопитесь, я подожду. Расскажите своими словами.');
-  if (arch.id === 'caps') pool.push('Я прочитала всё. Правда всё. Остаюсь с вами до конца.');
-  return rng.pick(pool);
-}
-
-function jokeLine(rng: Rng, p: ProblemDef): string {
-  const pool: Record<string, string[]> = {
-    los: ['Красная лампочка — это роутер так показывает, что ему тоже тяжело.'],
-    e651: ['651 — это не ошибка, это номер трамвая, который вас объехал.'],
-    e691: ['691 — самая честная ошибка в системе. Она прямо говорит, в чём дело.'],
-    loop: ['Если кабель идёт из роутера в роутер, он разговаривает сам с собой. Я понимаю его как никто.'],
-    guest: ['Гостевая сеть называется гостевой, потому что в гостях ничего нельзя трогать.'],
-    crc: ['Восемь мегабит на тарифе сто — это не связь, это намёк.'],
-    ntp: ['У вашего роутера 2014 год. Технически он ещё не знает, что всё будет так.'],
-    tariff: ['250 рублей — это ровно та сумма, на которую никто не идёт разбираться. Расчёт точный.'],
-    recalc: ['Двенадцать дней без интернета — это не аварийный период, это отпуск.'],
-    sub: ['Подписка подключилась сама. Единственное, что в нашей системе работает автоматически.'],
-    wrong: ['Вы попали в поддержку интернета. Но раз уж зашли — давайте чем-нибудь помогу.'],
-    phish: ['Служба безопасности, которая пишет из мессенджера. Это даже мило.'],
-  };
-  return rng.pick(pool[p.id] ?? ['Бывает хуже. Не сильно, но бывает.']);
-}
-
-function rudeLine(rng: Rng): string {
-  return rng.pick([
-    'В инструкции к устройству это написано на первой странице.',
-    'Если бы вы прочли сообщение на экране, мы бы уже закончили.',
-    'Это не наша зона ответственности.',
-    'Я повторяю третий раз.',
-  ]);
 }
 
 function clamp(v: number, a: number, b: number): number {
@@ -247,5 +206,7 @@ export function ticketsForNight(night: number): number {
   const base = [0, 4, 5, 6, 6, 7, 7, 5][night] ?? 5;
   const diff = store.s.difficulty;
   const n = diff === 'cozy' ? Math.max(3, base - 1) : diff === 'hardcore' ? base + 2 : base;
-  return Math.max(3, Math.round(n * nightEvents.tickets()));
+  return Math.max(3, Math.round(n * nightEvents.tickets() * career.ticketsMul()));
 }
+
+export { PROBLEMS };

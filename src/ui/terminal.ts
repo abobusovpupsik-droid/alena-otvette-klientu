@@ -65,14 +65,21 @@ export class Terminal {
   private keyHandler: (e: KeyboardEvent) => void;
   private optionKeys: (() => void)[] = [];
 
+  /** подпись программы: на подходе «Тихо» из неё пропадает оператор */
+  private titleName!: HTMLElement;
+
   constructor() {
     this.root = el('div', 'term');
 
     // ── заголовок программы
     const title = el('div', 'term-title');
-    title.innerHTML =
-      `<span class="tt-dot"></span><span>ЛАСТОЧКА·ОПЕРАТОР v3.11 — раб. место 11 — Алёна</span>` +
+    this.titleName = el('span', '', 'ЛАСТОЧКА·ОПЕРАТОР v3.11 — раб. место 11 — Алёна');
+    title.innerHTML = `<span class="tt-dot"></span>`;
+    title.appendChild(this.titleName);
+    const rest = el('span');
+    rest.innerHTML =
       `<span class="tt-spacer"></span><span class="tt-btn">_</span><span class="tt-btn">□</span><span class="tt-btn">✕</span>`;
+    title.appendChild(rest);
 
     // ── показатели
     this.statsEl = el('div', 'term-stats');
@@ -167,6 +174,17 @@ export class Terminal {
 
   setNotes(n: number): void {
     (this.noteEl.querySelector('.sv') as HTMLElement).textContent = String(n);
+  }
+
+  /**
+   * Сколько вас осталось в системе. На подходе «Тихо» имя оператора
+   * стирается из подписи программы по шагу за сцену — молча, без toast.
+   */
+  setPresence(faded: number): void {
+    const full = 'ЛАСТОЧКА·ОПЕРАТОР v3.11 — раб. место 11 — Алёна';
+    const steps = [full, 'ЛАСТОЧКА·ОПЕРАТОР v3.11 — раб. место 11 — А…', 'ЛАСТОЧКА·ОПЕРАТОР v3.11 — раб. место 11 — ', 'ЛАСТОЧКА·ОПЕРАТОР v3.11 — раб. место —'];
+    this.titleName.textContent = steps[Math.min(faded, steps.length - 1)];
+    this.titleName.classList.toggle('faded', faded > 0);
   }
 
   setClock(min: number): void {

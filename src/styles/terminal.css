@@ -802,3 +802,15 @@ body.w3 .term { animation: creep 7s ease-in-out infinite; }
   letter-spacing: 1.2px;
   color: var(--ink-2);
 }
+/* показание, которому нельзя верить: заголовок набран без разрядки.
+   Приметa описана в п. 19.7 Свода — кто читает, тот и видит. */
+.sysline.probe.probe-flat b {
+  letter-spacing: 0;
+}
+
+/* подпись программы, из которой уходит оператор */
+.term-title .faded {
+  opacity: 0.55;
+  letter-spacing: 0.4px;
+  transition: opacity 1.2s linear;
+}

@@ -31,6 +31,10 @@ import { Bag } from '../src/sim/bag';
 import { personaSpace } from '../src/sim/persona';
 import { COMPS, CRACKS, gendered, hasGenderMarks, HOOKS, STAKES, TELLS, TEMPERS, VOICES } from '../src/data/personas';
 import { SPECIALS, specialsForNight } from '../src/sim/specials';
+import { APPROACHES, approach, emptyTally } from '../src/sim/approach';
+import { STATIONS } from '../src/sim/stations';
+import { IDEAS } from '../src/sim/ideas';
+import { APPROACH_SCENES } from '../src/horror/approach-scenes';
 import { Rng } from '../src/engine/rng';
 import { store } from '../src/engine/state';
 import { WIN_BANK, WIN_WEIRD } from '../src/ui/windows';
@@ -642,6 +646,134 @@ for (const r of RADIO) {
 const day1 = RADIO.filter((r) => (r.fromNight ?? 1) <= 1 && !r.needs);
 check('в первую ночь есть что послушать (≥ 5)', day1.length >= 5, String(day1.length));
 
+// ═══════════════════ 7f1. Подходы, эфир и замыслы
+
+group('7f1. Подходы к работе');
+check(`подходов 5`, APPROACHES.length === 5, String(APPROACHES.length));
+const appIds = new Set<string>();
+for (const a of APPROACHES) {
+  check(`подход ${a.id}: id уникален`, !appIds.has(a.id));
+  appIds.add(a.id);
+  check(`подход ${a.id}: Света называет его живой фразой`, a.named.length > 60, String(a.named.length));
+  check(`подход ${a.id}: есть выгода и есть цена`, a.perk.length > 20 && a.cost.length > 20);
+  check(`подход ${a.id}: правила что-то меняют`, Object.keys(a.rules).length >= 3, String(Object.keys(a.rules).length));
+  check(`подход ${a.id}: две свои хоррор-сцены`, a.horror.length === 2);
+  for (const h of a.horror) check(`сцена ${h} существует`, typeof APPROACH_SCENES[h] === 'function');
+  check(`подход ${a.id}: открывает пункт Свода`, !!a.clause && !!cx.clause(a.clause), a.clause ?? '—');
+  check(`подход ${a.id}: ставит флаг`, a.flag.startsWith('app.'));
+}
+// у каждого подхода есть и плюс, и минус в числах — иначе один будет лучшим
+for (const a of APPROACHES) {
+  const r = a.rules;
+  const up = [r.kpiMul, r.trustMul, r.payMul].filter((x) => x !== undefined && x > 1).length;
+  const down = [r.kpiMul, r.trustMul, r.payMul, r.stressMul].filter((x) => x !== undefined && x < 1).length;
+  const special = [r.freeHint, r.tail, r.fade, r.selfSolve, r.rewrite, r.audit, r.returns].filter(Boolean).length;
+  check(`подход ${a.id}: обмен, а не чистая выгода`, (up > 0 || special > 0) && (down > 0 || special > 0));
+}
+// подход выводится из поведения, а не выбирается
+{
+  const t = emptyTally();
+  t.handled = 10;
+  t.codexOpens = 8;
+  t.byBook = 4;
+  const best = APPROACHES.reduce((a2, b2) => (b2.score(t) > a2.score(t) ? b2 : a2));
+  check('десять обращений со Сводом дают «По Своду»', best.id === 'codex', best.id);
+}
+{
+  const t = emptyTally();
+  t.handled = 10;
+  t.warm = 7;
+  t.hooks = 5;
+  const best = APPROACHES.reduce((a2, b2) => (b2.score(t) > a2.score(t) ? b2 : a2));
+  check('разговоры по душам дают «По-человечески»', best.id === 'human', best.id);
+}
+{
+  const t = emptyTally();
+  t.handled = 10;
+  t.snap = 8;
+  const best = APPROACHES.reduce((a2, b2) => (b2.score(t) > a2.score(t) ? b2 : a2));
+  check('ответы с двух проверок дают «На скорость»', best.id === 'fast', best.id);
+}
+{
+  const t = emptyTally();
+  t.handled = 10;
+  t.dodge = 6;
+  t.dropped = 3;
+  const best = APPROACHES.reduce((a2, b2) => (b2.score(t) > a2.score(t) ? b2 : a2));
+  check('эскалации и уходы дают «Тихо»', best.id === 'quiet', best.id);
+}
+{
+  const t = emptyTally();
+  t.handled = 10;
+  t.cash = 2;
+  const best = APPROACHES.reduce((a2, b2) => (b2.score(t) > a2.score(t) ? b2 : a2));
+  check('взятые деньги дают «Себе»', best.id === 'self', best.id);
+}
+// ровная игра не должна вешать ярлык
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 12, warm: 1, codexOpens: 1, snap: 1, dodge: 1 };
+  const got = approach.settle(2);
+  check('ровная игра не присваивает подход насильно', got === null, got ? got.id : 'нет');
+  approach.reset();
+}
+// сцены подхода должны существовать все и быть разными
+const sceneIds = Object.keys(APPROACH_SCENES);
+check(`сцен подходов ${sceneIds.length}`, sceneIds.length === 10, String(sceneIds.length));
+check('каждая сцена принадлежит ровно одному подходу', new Set(APPROACHES.flatMap((a) => a.horror)).size === 10);
+
+group('7f1b. Ночной эфир');
+check(`станций ≥ 5`, STATIONS.length >= 5, String(STATIONS.length));
+const stIds = new Set<string>();
+for (const s2 of STATIONS) {
+  check(`станция ${s2.id}: id уникален`, !stIds.has(s2.id));
+  stIds.add(s2.id);
+  check(`станция ${s2.id}: есть частота и название`, s2.dial.length >= 4 && s2.name.length >= 5);
+  check(`станция ${s2.id}: ≥ 2 реплики эфира`, s2.ident.length >= 2);
+  check(`станция ${s2.id}: обмен описан словами`, s2.trade.includes(' но ') || s2.trade.includes(', а '), s2.trade);
+  check(`станция ${s2.id}: что-то меняет`, Object.keys(s2.mods).length >= 1);
+}
+// ни одна станция не должна быть бесплатно лучшей
+for (const s2 of STATIONS) {
+  const m = s2.mods;
+  const good =
+    (m.stressMul !== undefined && m.stressMul < 1) ||
+    (m.payMul ?? 1) > 1 ||
+    (m.kpiMul ?? 1) > 1 ||
+    (m.trustBonus ?? 0) > 0 ||
+    !!m.forecast ||
+    (m.clarity !== undefined && m.clarity < 1);
+  const bad =
+    (m.weirdMul ?? 1) > 1 ||
+    (m.stressMul ?? 1) > 1 ||
+    (m.typeSpeed ?? 1) > 1 ||
+    !!m.muffle ||
+    !!m.roomLoud;
+  check(`станция ${s2.id}: даёт и отнимает`, good && bad, `+${good} −${bad}`);
+}
+check('«между станциями» открывается не с первой ночи', (STATIONS.find((s2) => s2.id === 'noise')?.fromNight ?? 1) >= 2);
+
+group('7f1c. Замыслы');
+check(`замыслов ≥ 20`, IDEAS.length >= 20, String(IDEAS.length));
+const ideaIds = new Set<string>();
+for (const i of IDEAS) {
+  check(`замысел ${i.id}: уникален`, !ideaIds.has(i.id));
+  ideaIds.add(i.id);
+  check(`замысел ${i.id}: записан как мысль, а не как пункт`, i.text.startsWith('замысел:'), i.text.slice(0, 20));
+  check(`замысел ${i.id}: длиннее 60 знаков`, i.text.length > 60, String(i.text.length));
+  check(`замысел ${i.id}: условие не падает`, (() => { try { i.when(); return true; } catch { return false; } })());
+}
+
+group('7f1d. Противоходы происшествиям');
+const withCounter = EVENTS.filter((e) => e.counter);
+check(`у происшествий есть рычаги (≥ 5)`, withCounter.length >= 5, String(withCounter.length));
+for (const e of withCounter) {
+  const c = e.counter!;
+  check(`${e.id}: условие объяснено по-человечески`, c.hint.length > 40, String(c.hint.length));
+  check(`${e.id}: есть текст отбоя`, c.done.length > 15);
+  check(`${e.id}: порог достижим за ночь`, c.need >= 2 && c.need <= 9, String(c.need));
+}
+
 group('7f2. Карьера');
 console.log(`  разрядов: ${RANKS.length} · испытаний: ${CHALLENGES.length}`);
 check('разрядов ≥ 6', RANKS.length >= 6, String(RANKS.length));
@@ -794,6 +926,18 @@ for (const r of RADIO) {
   reachableFlags.add(`radio.heard.${r.id}`);
   if (r.sets) reachableFlags.add(r.sets);
 }
+// подходы и их сцены ставят свои флаги
+for (const a of APPROACHES) {
+  reachableFlags.add(a.flag);
+  for (const h of a.horror) reachableFlags.add(`scene.${h}`);
+}
+for (const f of [
+  'human.tookall', 'human.shut', 'codex.signed', 'codex.coauthor', 'codex.erased',
+  'codex.dated', 'op7.traced', 'voice.ahead', 'voice.typed', 'tail.reopened',
+  'counter.people', 'fade.saw', 'unread.gap', 'counted.who', 'cash.returned',
+  'cash.deal', 'weird50',
+])
+  reachableFlags.add(f);
 for (const f of [
   'kirill.asked', 'kirill.contact', 'horror.doorbell', 'major.looked_at_door',
   'bot.asked_alive', 'bot.trained', 'econ.rent_paid', 'codex.silence', 'codex.unanswered',

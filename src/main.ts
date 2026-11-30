@@ -19,6 +19,9 @@ import { notebook } from './sim/notebook';
 import { habits } from './sim/habits';
 import { career, RANKS } from './sim/career';
 import { roster } from './sim/roster';
+import { approach } from './sim/approach';
+import { dial } from './sim/stations';
+import { ideas } from './sim/ideas';
 import { describePersona, personaSpace } from './sim/persona';
 import { beginNightPool, generateTicket } from './sim/generator';
 import { cardfile } from './sim/cardfile';
@@ -281,6 +284,8 @@ async function boot(): Promise<void> {
       store.reset(useSeed, diff, { runs, ngPlus: runs.length });
       codex.reset();
       habits.reset();
+      approach.reset();
+      dial.reset();
       syncWeirdClass();
       screen.remove();
       void director.startNight(1);
@@ -348,6 +353,7 @@ window.addEventListener('keydown', unlock);
 (window as unknown as Record<string, unknown>).__alena = {
   store, director, codex, notebook, habits, career, bus, roster, cardfile,
   gen: { beginNightPool, generateTicket, describePersona },
+  approach, dial, ideas,
   openNotebook, openChallenges, openCardFile, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
 };
 

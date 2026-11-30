@@ -47,6 +47,11 @@ await page.evaluate(() =>
 await page.reload({ waitUntil: 'networkidle' });
 await sleep(700);
 await clickText('.bigbtn', 'Выйти в смену');
+// смена теперь начинается с настройки приёмника
+await page.waitForSelector('.habit-card', { timeout: 15000 }).catch(() => {});
+await sleep(500);
+await shot('r02a-station');
+await clickText('.habit-card', 'Волна-2');
 await page.waitForSelector('.qitem', { timeout: 15000 });
 await sleep(1600);
 await shot('r02-desk');

@@ -44,6 +44,9 @@ import {
   type GenTicket,
 } from '../sim/generator';
 import { roster } from '../sim/roster';
+import { approach } from '../sim/approach';
+import { dial } from '../sim/stations';
+import { ideas } from '../sim/ideas';
 import { describePersona } from '../sim/persona';
 import { SYMPTOMS, problemsInGroup } from '../data/problems';
 import { availableTools, toolCost, type Tool } from '../sim/tools';
@@ -53,9 +56,19 @@ import { cardfile } from '../sim/cardfile';
 import { BossFight } from '../bosses/boss';
 import { BOSSES } from '../bosses/defs';
 import { HORROR_SCENES } from '../horror/triggers';
+import { APPROACH_SCENES } from '../horror/approach-scenes';
 import { COMFORT_SCENES } from '../comfort/scenes';
 import { syncWeirdClass } from '../horror/glitch';
-import { showNightReport, showEnding, openDossier, openGallery, openNotebook, showHabitPick } from '../ui/panels';
+import {
+  showNightReport,
+  showEnding,
+  openDossier,
+  openGallery,
+  openNotebook,
+  showHabitPick,
+  showStationPick,
+  showApproach,
+} from '../ui/panels';
 import { show as toast } from '../ui/toast';
 import type { Choice, ClientOutcome, Dialogue, IncomingSpec, Node } from '../narrative/types';
 import type { SceneApi } from './scene';
@@ -106,6 +119,8 @@ export class Director {
   private nightOver = false;
   private endlessStreak = 0;
   private endlessFails = 0;
+  /** сцены подхода показываются по одному разу за прогон */
+  private seenScenes = new Set<string>();
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -117,10 +132,13 @@ export class Director {
     bus.on('ui:notebook', () => openNotebook());
     bus.on('ui:radio', () => void this.radio());
     // Привычки влияют на прирост шкал через точку подключения в store.
+    // привычки, подход и станция множат показатели в одном месте,
+    // чтобы не разносить правила по всему коду
     store.scaleMods = {
-      stress: () => habits.stressMul(),
-      kpi: () => habits.kpiMul(),
-      trust: () => habits.trustMul(),
+      stress: () => habits.stressMul() * approach.mul('stressMul') * dial.mul('stressMul'),
+      kpi: () => habits.kpiMul() * approach.mul('kpiMul') * dial.mul('kpiMul'),
+      trust: () => habits.trustMul() * approach.mul('trustMul'),
+      weird: () => dial.mul('weirdMul'),
     };
     bus.on(EV.toast, () => void 0);
   }
@@ -138,12 +156,15 @@ export class Director {
     notebook.load();
     cardfile.load();
     this.term.setNotes(notebook.count());
+    this.term.setPresence(approach.faded);
     this.slots = [];
     this.active = null;
     syncWeirdClass();
     startRoomTone();
     startTrack();
     habits.nightlyTick();
+    dial.newNight();
+    approach.tally.handled = Math.max(approach.tally.handled, 0);
     const evs = nightEvents.roll(store.s.rng, n);
     bus.emit('events:changed', nightEvents.tickerLine());
     bus.emit(EV.shiftStarted, n);
@@ -156,6 +177,23 @@ export class Director {
     const genCount = ticketsForNight(n);
     const gens: GenTicket[] = [];
     for (let i = 0; i < genCount; i++) gens.push(generateTicket(store.s.rng, n, i));
+
+    // «На скорость»: те, кого закрыли неверно, возвращаются сами
+    if (approach.rules().tail && approach.tail.length) {
+      const back = approach.tail.splice(0, Math.min(2, Math.ceil(approach.tail.length / 3)));
+      for (const old of back) {
+        const t = generateTicket(store.s.rng, n, gens.length + 90);
+        t.name = old.name;
+        t.aggression = Math.min(100, t.aggression + 30);
+        t.patience = Math.round(t.patience * 0.7);
+        t.tag = { text: 'ПОВТОР', cls: 'hot' };
+        t.opening = [
+          t.persona.voiced('Это снова я. Вы мне в прошлый раз ответили, и это не сработало.'),
+          t.persona.say(`Тема та же: ${old.topic.toLowerCase()}. Только теперь я злой.`, store.s.rng),
+        ];
+        gens.push(t);
+      }
+    }
 
     const entries: Entry[] = [
       ...story.map((d) => ({ kind: 'story' as const, d })),
@@ -211,6 +249,40 @@ export class Director {
     }
     this.term.message('Выберите обращение в очереди слева.');
     this.renderQueue();
+
+    // ── настройка приёмника: один выбор на всю смену
+    await new Promise<void>((res) => showStationPick(n, res));
+    const st = dial.current;
+    this.term.add({
+      id: lid(),
+      who: 'radio',
+      name: 'Приёмник',
+      time: 0,
+      text: `${st.dial} · ${st.name}. ${store.s.rng.pick(st.ident)}`,
+    });
+    if (dial.forecast() && evs.length) {
+      // «Радио-Информ» честно предупреждает и даёт шанс подготовиться
+      for (const e of evs)
+        if (e.counter)
+          this.term.add({
+            id: lid(),
+            who: 'radio',
+            name: 'Приёмник',
+            time: 0,
+            text: `Сводка: ${e.title.toLowerCase()}. ${e.counter.hint}`,
+          });
+    }
+    if (dial.roomLoud())
+      this.term.add({
+        id: lid(),
+        who: 'sys',
+        name: '',
+        kind: 'sys',
+        tone: 'weird',
+        time: 0,
+        text: 'Приёмник выключен. Слышно вентилятор, воду в стояке и, кажется, чей-то стул в другом конце зала.',
+      });
+
     this.startClock();
     this.scheduleWindow(n === 1 ? 52000 : 24000);
     this.loop();
@@ -456,8 +528,30 @@ export class Director {
     this.term.setHeader({ name: 'ОЧЕРЕДЬ', sub: 'выберите обращение', id: `смена ${store.s.shift}/${TOTAL_NIGHTS}` });
     this.term.setReplyLabel('');
     this.renderQueue();
+    if (this.maybeApproachScene()) return;
     if (!this.checkNightEnd()) this.term.message('Выберите обращение в очереди слева.');
     void saveGame();
+  }
+
+  /**
+   * Хоррор, выросший из того, как вы работаете.
+   *
+   * Сцена не выпадает случайно: у каждого подхода свои две, и показываются
+   * они только когда странность накопилась. Чудовище должно быть вашим.
+   */
+  private maybeApproachScene(): boolean {
+    const pool = approach.horrorPool().filter((id) => !this.seenScenes.has(id));
+    if (!pool.length || this.nightOver) return false;
+    if (store.get('weird') < 34 || store.s.shift < 3) return false;
+    if (!store.s.rng.chance(0.3)) return false;
+    const id = store.s.rng.pick(pool);
+    this.seenScenes.add(id);
+    void this.runScene('horror', id).then(() => {
+      this.term.message('Выберите обращение в очереди слева.');
+      this.checkNightEnd();
+      void saveGame();
+    });
+    return true;
   }
 
   /** Бессменка: очередь не кончается, терпения всё меньше, счёт растёт. */
@@ -575,12 +669,39 @@ export class Director {
       store.apply({ scales: { trust: c.trust, stress: c.trust > 0 ? -2 : 2 } });
       s.patienceLeft = Math.max(0, Math.min(s.patienceTotal, s.patienceLeft + c.patience));
     };
+    /**
+     * Показания приборов. При высокой странности линия иногда возвращает
+     * не то, что есть, а то, что хочет, чтобы вы увидели.
+     *
+     * Это не подножка: у вранья есть примета. Заголовок ложного показания
+     * набран без разрядки, и об этом прямо написано в Своде — тот, кто
+     * читает документ, получает за это настоящее преимущество.
+     * «Тишина» на приёмнике и ясная голова режут частоту вранья.
+     */
+    const liar = (): boolean => {
+      const w = store.get('weird');
+      if (w < 52) return false;
+      const base = Math.min(0.3, (w - 52) / 160);
+      return store.s.rng.chance(base * dial.clarity() * (habits.has('coldhead') ? 0.5 : 1));
+    };
     const report = (name: string, text: string): void => {
+      let shown = text;
+      let fake = false;
+      if (liar()) {
+        fake = true;
+        shown = store.s.rng.pick([
+          'линия в норме, отклонений нет',
+          'по данным системы всё в порядке',
+          'оборудование отвечает штатно',
+          'абонент подтверждает: всё работает',
+        ]);
+        store.add('weird', 2);
+      }
       if (sp.delayed) {
         flush();
-        pending = [name, text];
+        pending = [name, shown];
         this.probeLine(name, 'запрос ушёл, ответ будет не сразу');
-      } else this.probeLine(name, text);
+      } else this.probeLine(name, shown, fake);
     };
 
     while (s.patienceLeft > 0 && attempts < maxTries) {
@@ -593,6 +714,7 @@ export class Director {
         t.used.add(tool.id);
         if (sp.shuffleFixes) t.fixes = store.s.rng.shuffle(t.fixes);
         if (tool.id === 'codex') {
+          approach.bump('codexOpens');
           this.codexView.focusClause(t.problem.codexRef);
           this.probeLine('СВОД', `открыт пункт ${t.problem.codexRef}`);
           continue;
@@ -621,6 +743,11 @@ export class Director {
           await this.interlude('абонент отошёл');
         }
         report(tool.name, runTool(t, tool.id, store.s.rng));
+        // «По Своду»: документ сам находит статью под первую же проверку
+        if (approach.rules().freeHint && t.used.size === 1) {
+          this.codexView.focusClause(t.problem.codexRef);
+          this.probeLine('СВОД', `сам открылся на п. ${t.problem.codexRef}`);
+        }
         await maybeCrack();
         continue;
       }
@@ -632,6 +759,7 @@ export class Director {
         flush();
         const w = t.persona.temper.warmth;
         if (action.mode === 'warm') {
+          approach.bump('warm');
           // тёплый разговор открывает человека: деталь уходит в блокнот
           const opened = !t.hookShown && store.s.rng.chance(0.5 * w);
           await this.incoming(
@@ -640,9 +768,22 @@ export class Director {
             undefined,
             opened ? { id: `hook_${t.id}`, cat: 'people' } : undefined,
           );
-          if (opened) t.hookShown = true;
+          if (opened) {
+            t.hookShown = true;
+            approach.bump('hooks');
+          }
           store.apply({ scales: { trust: Math.round(7 * w), stress: -2, kpi: -1 } });
-          s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + Math.round(14 * w));
+          s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + Math.round(14 * w) + (approach.rules().patience ?? 0));
+          // «По-человечески»: иногда человек, которого выслушали, чинит всё сам
+          const selfSolve = approach.rules().selfSolve ?? 0;
+          if (selfSolve && store.s.rng.chance(selfSolve)) {
+            await this.incoming(
+              t.name,
+              t.persona.say('…стойте. Я пока говорил, пошевелил провод, и оно заработало. Извините.', store.s.rng),
+            );
+            store.apply({ scales: { kpi: 6, trust: 12, stress: -3, money: 30 } });
+            return this.close(s, 'thanks', 'Решилось само, пока вы слушали');
+          }
         } else if (action.mode === 'joke') {
           const ok = store.s.rng.chance(0.6 * w + (t.trust - 50) / 200);
           await this.incoming(
@@ -654,6 +795,7 @@ export class Director {
           store.apply({ scales: { trust: ok ? 8 : -8, stress: -4, suspicion: 3 } });
           if (ok) s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + 10);
         } else {
+          approach.bump('press');
           // с въедливым нажим работает, с виноватым — ломает всё
           const p = t.persona.temper.press;
           await this.incoming(
@@ -674,7 +816,15 @@ export class Director {
       const pick = await this.pickFix(s, t);
       if (!pick) return;
       attempts++;
-      await this.sendReply(t.name, pick.text);
+      // «По Своду»: документ иногда отправляет свою формулировку вместо вашей
+      const rewrite = approach.rules().rewrite ?? 0;
+      const rewritten = rewrite > 0 && store.s.rng.chance(rewrite);
+      if (rewritten) {
+        approach.bump('byBook');
+        await this.sendReply(t.name, `В соответствии с п. ${t.problem.codexRef}: ${lowerFirst(pick.text)}`);
+        this.probeLine('СВОД', 'формулировка приведена к утверждённой');
+        store.apply({ scales: { trust: -5, kpi: 3, weird: 2 } });
+      } else await this.sendReply(t.name, pick.text);
       flush();
       if (sp.mirror) await this.incoming(t.name, t.persona.voiced(`«${pick.text}» — это вы мне сейчас сказали?`));
 
@@ -704,16 +854,18 @@ export class Director {
         const probes = t.used.size;
         const speed = probes <= 1 ? 1.5 : probes === 2 ? 1.25 : probes === 3 ? 1 : 0.82;
         const firstTry = attempts === 1 ? 1 : 0.6;
+        if (probes <= 2 && attempts === 1) approach.bump('snap');
         store.apply({
           scales: {
             kpi: Math.round(8 * speed * firstTry * t.kpiMul),
-            trust: Math.round(10 * speed * firstTry),
+            trust: Math.round(10 * speed * firstTry) + dial.trustBonus() / 4,
             stress: -1,
-            money: Math.round(40 * speed * t.payMul),
+            money: Math.round(40 * speed * t.payMul * approach.mul('payMul') * dial.mul('payMul')),
           },
         });
         if (sp.cash) {
           // деньги мимо кассы: приятно сейчас, объясняться потом
+          approach.bump('cash');
           store.apply({ scales: { money: sp.cash, suspicion: 12, kpi: -4 } });
           toast({ text: `Перевод ${sp.cash} ₽ лично вам`, icon: '₽', kind: 'good' });
           store.flag('took.cash');
@@ -729,11 +881,19 @@ export class Director {
         }
         if (t.special?.note)
           notebook.add({ id: `sp_${t.special.id}`, text: t.special.note, cat: 'people', from: t.name });
-        if (sp.loop && !this.nightOver) {
+        // «По-человечески»: кого выслушали, тот приходит снова
+        const backAgain = sp.loop || store.s.rng.chance(approach.rules().returns ?? 0);
+        if (backAgain && !this.nightOver) {
           const again = generateTicket(store.s.rng, store.s.shift, this.slots.length + 40);
           again.name = t.name;
           again.handle = t.handle;
-          again.opening = [t.persona.say('Это снова я. Оно опять.', store.s.rng), again.opening[1] ?? ''].filter(Boolean);
+          again.opening = [
+            t.persona.say(
+              sp.loop ? 'Это снова я. Оно опять.' : 'Это опять я. Вы извините, я уже к вам привык.',
+              store.s.rng,
+            ),
+            again.opening[1] ?? '',
+          ].filter(Boolean);
           this.slots.push(this.toSlot({ kind: 'gen', t: again }));
           this.renderQueue();
         }
@@ -742,6 +902,7 @@ export class Director {
 
       await this.incoming(t.name, store.s.rng.pick([t.angry, 'я это уже делал', 'не помогло. совсем']));
       store.apply({ scales: { trust: -9, kpi: -3, stress: 3 } });
+      approach.noteWrong(t.name, t.topic);
       await maybeCrack();
       if (career.oneShot()) {
         store.apply({ scales: { kpi: -5 } });
@@ -757,7 +918,7 @@ export class Director {
     return this.close(s, 'resolvedSlow', 'Обращение закрыто без решения');
   }
 
-  private probeLine(name: string, text: string): void {
+  private probeLine(name: string, text: string, fake = false): void {
     this.term.add({
       id: lid(),
       who: 'sys',
@@ -768,6 +929,8 @@ export class Director {
     });
     const node = this.term.root.querySelector('.log .sysline:last-child');
     node?.classList.add('probe');
+    // примета ложного показания: заголовок без разрядки. Написано в п. 19.7
+    if (fake) node?.classList.add('probe-flat');
     sfx.queued();
   }
 
@@ -1057,6 +1220,38 @@ export class Director {
     });
   }
 
+  /**
+   * Противоходы: если игрок выполнил условие, происшествие снимается.
+   * Беда, с которой ничего нельзя сделать, — подножка; беда с рычагом —
+   * задача, и снятие её ощущается как победа, а не как везение.
+   */
+  private checkEventCounters(): void {
+    const st = store.curStat();
+    const off = nightEvents.checkCounters({
+      resolved: st.resolved,
+      thanks: st.thanks,
+      noComplaints: st.complaints ? 0 : st.handled,
+      notes: notebook.count(),
+      windows: this.wm.count() ? 0 : st.handled,
+      probes: 0,
+    });
+    for (const e of off) {
+      this.term.add({
+        id: lid(),
+        who: 'sys',
+        name: '',
+        kind: 'beat',
+        tone: 'good',
+        time: store.s.clockMin,
+        text: e.counter?.done ?? 'Отбой.',
+      });
+      toast({ text: `Отбой: ${e.title.toLowerCase()}`, icon: '✓', kind: 'good' });
+      store.apply({ scales: { stress: -8, kpi: 4 } });
+      career.mark('ch.counter');
+    }
+    if (off.length) bus.emit('events:changed', nightEvents.tickerLine());
+  }
+
   // ═══════════════════════════ завершение обращения
 
   private async close(s: Slot, outcome: ClientOutcome, label: string): Promise<void> {
@@ -1082,6 +1277,12 @@ export class Director {
       sfx.resolved();
       store.apply({ scales: { stress: -4 } });
     } else if (outcome === 'resolved') sfx.resolved();
+
+    // ── учёт того, как вы работаете, и противоходы ночным происшествиям
+    approach.bump('handled');
+    if (outcome === 'escalated') approach.bump('dodge');
+    if (outcome === 'abandoned') approach.bump('dropped');
+    this.checkEventCounters();
 
     if (career.mode === 'endless') {
       if (outcome === 'resolved' || outcome === 'thanks') {
@@ -1188,7 +1389,8 @@ export class Director {
       await sleep(700);
       return;
     }
-    const scene = kind === 'horror' ? HORROR_SCENES[id] : COMFORT_SCENES[id];
+    const scene =
+      kind === 'horror' ? (APPROACH_SCENES[id] ?? HORROR_SCENES[id]) : COMFORT_SCENES[id];
     if (!scene) return;
     this.term.message(kind === 'horror' ? '…' : 'перерыв');
     await scene(this.api());
@@ -1208,6 +1410,8 @@ export class Director {
     codex.nightlyDrift(store.s.shift);
     if (career.codexDrift()) codex.apply([{ kind: 'selfwrite', after: `night${Math.min(6, store.s.shift)}.end` }]);
     career.noteShift();
+    // за ночь Алёна что-то поняла про игры — это и есть её настоящая работа
+    ideas.sweep();
     const st = store.curStat();
     if (!st.complaints) career.mark('ch.nocomplaints');
     if (notebook.count() >= 20) career.mark('ch.notes20');
@@ -1225,7 +1429,14 @@ export class Director {
       }
       // Между ночами Алёна что-то в себе меняет — это единственный способ
       // игрока влиять на правила напрямую.
-      showHabitPick(store.s.shift + 1, () => void this.startNight(store.s.shift + 1));
+      const next = (): void => showHabitPick(store.s.shift + 1, () => void this.startNight(store.s.shift + 1));
+      // Со второй ночи Света называет то, как вы работаете. С этого момента
+      // правила у разных подходов расходятся.
+      const a = approach.settle(store.s.shift);
+      if (a) {
+        if (a.clause) codex.apply([{ kind: 'reveal', clause: a.clause }]);
+        showApproach(a, next);
+      } else next();
     });
   }
 
@@ -1274,6 +1485,8 @@ export class Director {
         roster.beginRun(store.s.seed);
         codex.reset();
         habits.reset();
+        approach.reset();
+        dial.reset();
         nightEvents.clear();
         document.body.className = '';
         duck(0.55, 0.6);
@@ -1416,4 +1629,9 @@ function typingLabel(spec: IncomingSpec): string {
   if (spec.kind === 'voice') return 'записывает голосовое…';
   if (spec.kind === 'file') return 'отправляет файл…';
   return 'печатает…';
+}
+
+/** Строчная первая буква — чтобы цитата Свода склеивалась с фразой. */
+function lowerFirst(s: string): string {
+  return s ? s[0].toLowerCase() + s.slice(1) : s;
 }

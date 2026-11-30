@@ -19,6 +19,8 @@ import { cardfile } from '../sim/cardfile';
 import { career, CHALLENGES, RANKS } from '../sim/career';
 import { nightEvents } from '../sim/events';
 import { specialsTonight } from '../sim/generator';
+import { dial } from '../sim/stations';
+import { approach, type Approach } from '../sim/approach';
 import type { ScaleId } from '../narrative/types';
 
 function host(): HTMLElement {
@@ -568,6 +570,102 @@ const KIND_COLOR: Record<Habit['kind'], string> = {
   odd: 'var(--violet)',
 };
 
+// ═══════════════════════ ночной эфир
+
+/** Настройка приёмника на ночь: один выбор, который держится до утра. */
+export function showStationPick(night: number, onPick: () => void): void {
+  const list = dial.available(night);
+  const n = sheet(
+    'На что настроить приёмник',
+    (b) => {
+      const intro = el('div');
+      intro.style.cssText = 'font-size:13.5px;color:var(--ink-2);line-height:1.6;margin-bottom:16px';
+      intro.innerHTML = rich(
+        'Приёмник на столе ловит четыре с половиной станции. **До утра менять нельзя** — ' +
+          'ручка разболтана, тронешь и потеряешь. Выбирайте, под что работать.',
+      );
+      b.appendChild(intro);
+
+      const grid = el('div');
+      grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px';
+      for (const s of list) {
+        const card = el('button', 'habit-card');
+        card.style.setProperty('--hc', s.id === 'noise' ? 'var(--blood)' : s.id === 'off' ? 'var(--ink-3)' : 'var(--cyan)');
+        card.innerHTML =
+          `<span class="hk">${esc(s.dial)}</span>` +
+          `<span class="hn">${esc(s.name)}</span>` +
+          `<span class="hf">${esc(s.ident[0])}</span>` +
+          `<span class="he">${esc(s.trade)}</span>`;
+        card.onclick = () => {
+          sfx.click();
+          dial.set(s.id);
+          n.remove();
+          onPick();
+        };
+        grid.appendChild(card);
+      }
+      b.appendChild(grid);
+    },
+    [{ label: 'эфир', on: true, go: () => undefined }],
+    false,
+  );
+  host().appendChild(n);
+}
+
+/** Света называет то, как вы работаете. Один раз за прогон. */
+export function showApproach(a: Approach, onDone: () => void): void {
+  const n = sheet(
+    'Света, перекур',
+    (b) => {
+      const quote = el('div');
+      quote.style.cssText =
+        'font-size:15px;line-height:1.7;color:var(--ink);border-left:3px solid var(--cyan);padding:12px 16px;background:var(--panel-2);margin-bottom:18px';
+      quote.textContent = a.named;
+      b.appendChild(quote);
+
+      const head = el('div');
+      head.style.cssText =
+        'font-family:var(--f-mono);font-size:10.5px;letter-spacing:2px;color:var(--ink-3);text-transform:uppercase;margin-bottom:6px';
+      head.textContent = 'с этой ночи';
+      b.appendChild(head);
+
+      const nm = el('div');
+      nm.style.cssText = 'font-size:26px;font-weight:800;letter-spacing:-0.5px;margin-bottom:14px';
+      nm.textContent = `«${a.name}»`;
+      b.appendChild(nm);
+
+      for (const [k, v, col] of [
+        ['+', a.perk, 'var(--mint)'],
+        ['−', a.cost, 'var(--blood)'],
+      ] as [string, string, string][]) {
+        const r = el('div');
+        r.style.cssText = `display:flex;gap:10px;font-size:13.5px;line-height:1.6;color:var(--ink-2);margin-bottom:7px`;
+        r.innerHTML = `<span style="color:${col};font-family:var(--f-mono);font-weight:700">${k}</span><span>${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+
+      const tail = el('div');
+      tail.style.cssText = 'margin-top:16px;font-size:12.5px;color:var(--ink-3);line-height:1.6';
+      tail.textContent =
+        'Это не назначение и не класс. Так сложилось из того, как вы отвечали первые две ночи. Поменять нельзя — можно только дойти до конца и посмотреть, куда это приведёт.';
+      b.appendChild(tail);
+
+      const go = el('button', 'bigbtn');
+      go.textContent = 'Дальше';
+      go.style.marginTop = '18px';
+      go.onclick = () => {
+        sfx.resolved();
+        n.remove();
+        onDone();
+      };
+      b.appendChild(go);
+    },
+    [{ label: 'перекур', on: true, go: () => undefined }],
+    false,
+  );
+  host().appendChild(n);
+}
+
 export function showHabitPick(night: number, onPick: () => void): void {
   const offer = habits.offer(night);
   if (!offer.length) {
@@ -652,6 +750,17 @@ export function showNightReport(pay: ShiftPay, rent: number, last: boolean, next
       for (const [k, v, cls] of rows) {
         const r = el('div', 'srow');
         r.innerHTML = `<span class="k">${esc(k)}</span><span class="v ${cls ?? ''}">${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+      const how = approach.label();
+      if (how) {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k">Как вы работали</span><span class="v">${esc(how)}</span>`;
+        b.appendChild(r);
+      }
+      {
+        const r = el('div', 'srow');
+        r.innerHTML = `<span class="k">Приёмник</span><span class="v">${esc(dial.current.name)}</span>`;
         b.appendChild(r);
       }
       const spec = specialsTonight();

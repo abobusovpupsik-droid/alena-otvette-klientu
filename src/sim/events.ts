@@ -15,6 +15,7 @@ import type { Rng } from '../engine/rng';
 import { career } from './career';
 import { pickDistinct } from './bag';
 import { roster } from './roster';
+import { approach } from './approach';
 
 export interface NightEvent {
   id: string;
@@ -40,6 +41,22 @@ export interface NightEvent {
   onStart?: Partial<Record<string, number>>;
   /** шанс выпадения относительно других */
   weight?: number;
+  /**
+   * Противоход: что игрок может сделать, чтобы происшествие отменилось.
+   *
+   * Неотменяемая беда читается как подножка, а не как правило. Если у
+   * игрока есть рычаг — та же беда становится задачей и источником
+   * настоящего облегчения, когда с ней справился.
+   */
+  counter?: {
+    /** как об этом говорят в ленте */
+    hint: string;
+    /** что показать, когда справился */
+    done: string;
+    /** какой счётчик смотреть */
+    kind: 'resolved' | 'noComplaints' | 'notes' | 'probes' | 'windows' | 'thanks';
+    need: number;
+  };
 }
 
 export const EVENTS: NightEvent[] = [
@@ -56,6 +73,12 @@ export const EVENTS: NightEvent[] = [
     aggression: 1.35,
     patience: 0.8,
     weight: 10,
+    counter: {
+      hint: 'Бригада выедет, если из диспетчерской подтвердят адрес. Подтверждение собирается из обращений: нужно шесть закрытых.',
+      done: 'Бригада выехала. По «Северному» идёт восстановление, абоненты успокоились.',
+      kind: 'resolved',
+      need: 6,
+    },
   },
   {
     id: 'audit',
@@ -70,6 +93,12 @@ export const EVENTS: NightEvent[] = [
     onStart: { suspicion: 12 },
     fromNight: 2,
     weight: 8,
+    counter: {
+      hint: 'Контролёр слушает первый час. Если за это время не будет ни одной жалобы, выборку закроют досрочно.',
+      done: 'Выборка закрыта досрочно. Отдел качества отключился.',
+      kind: 'noComplaints',
+      need: 5,
+    },
   },
   {
     id: 'bonus',
@@ -111,6 +140,12 @@ export const EVENTS: NightEvent[] = [
     aggression: 1.25,
     popups: 0.6,
     weight: 9,
+    counter: {
+      hint: 'Рассылку остановят, если показать, что операторы читают: семь закрытых обращений.',
+      done: 'Рассылка остановлена на середине.',
+      kind: 'resolved',
+      need: 7,
+    },
   },
   {
     id: 'quiet',
@@ -156,6 +191,12 @@ export const EVENTS: NightEvent[] = [
     onStart: { weird: 6 },
     fromNight: 3,
     weight: 7,
+    counter: {
+      hint: 'Автоматика успокаивается, когда очередь разгребают: восемь закрытых подряд — и поток уйдёт на дневную смену.',
+      done: 'Поток уведомлений переведён на дневную смену.',
+      kind: 'resolved',
+      need: 8,
+    },
   },
   {
     id: 'frost',
@@ -211,6 +252,12 @@ export const EVENTS: NightEvent[] = [
     popups: 0.75,
     fromNight: 4,
     weight: 6,
+    counter: {
+      hint: 'Пустые заявки уходят сами, если их не трогать и закрыть четыре настоящих.',
+      done: 'Пустые заявки исчезли из очереди. Ни одна не была открыта.',
+      kind: 'resolved',
+      need: 4,
+    },
   },
   {
     id: 'press',
@@ -225,6 +272,12 @@ export const EVENTS: NightEvent[] = [
     onStart: { suspicion: 10, trust: 8 },
     fromNight: 5,
     weight: 6,
+    counter: {
+      hint: 'Журналисту нужен один живой разговор. Три благодарности в смену — и материал выйдет про другое.',
+      done: 'Материал переписан. В нём теперь про оператора, который разговаривает.',
+      kind: 'thanks',
+      need: 3,
+    },
   },
   {
     id: 'inventory',
@@ -250,8 +303,15 @@ class NightEvents {
     const pool = EVENTS.filter((e) => (e.fromNight ?? 1) <= night);
     // происшествия прошлого прогона в отводе: вторая неделя не повторяет первую
     const want = (night >= 5 && rng.chance(0.38)) || career.doubleEvents() ? 2 : 1;
+    // на подходе «Себе» проверяющие ходят чаще — это и есть цена
+    const auditMul = approach.rules().audit ?? 1;
     const picked = pickDistinct(rng, pool, want, (e) => e.id, roster.banned('event'), (e) =>
-      Math.round((e.weight ?? 5) * (roster.cooling('event').has(e.id) ? 0.4 : 1) * 2),
+      Math.round(
+        (e.weight ?? 5) *
+          (roster.cooling('event').has(e.id) ? 0.4 : 1) *
+          (e.id === 'audit' || e.id === 'press' ? auditMul : 1) *
+          2,
+      ),
     );
     for (const e of picked) {
       this.current.push(e);
@@ -292,7 +352,25 @@ class NightEvents {
     return this.mul('popups');
   }
 
+  /**
+   * Проверить противоходы. Возвращает отменённые происшествия, чтобы
+   * режиссёр мог объявить об этом в ленте.
+   */
+  checkCounters(counts: Record<string, number>): NightEvent[] {
+    const off: NightEvent[] = [];
+    for (const e of this.current.slice()) {
+      const c = e.counter;
+      if (!c) continue;
+      if ((counts[c.kind] ?? 0) >= c.need) {
+        off.push(e);
+        this.current = this.current.filter((x) => x.id !== e.id);
+      }
+    }
+    return off;
+  }
+
   tickerLine(): string {
+    if (!this.current.length) return '';
     return this.current.map((e) => e.ticker).join(' · ');
   }
 

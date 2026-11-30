@@ -619,6 +619,197 @@ export const WIN_BANK: WinSpec[] = [
     ],
     sticky: true,
   },
+
+  // ── то, что реально висит на экране у человека, который хочет в геймдев
+  {
+    id: 'wishlist',
+    kind: 'ad',
+    title: 'Ваш список желаемого · 214 позиций',
+    icon: '🛒',
+    html:
+      '<b>Скидки заканчиваются через 9 часов</b><br>В вашем списке 214 игр. Куплено за всё время: 37. Пройдено: 4.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Самая старая позиция в списке добавлена 6 лет назад и до сих пор не вышла.</span>',
+    buttons: [
+      { label: 'Открыть список', act: { t: 'scales', d: { stress: 4 }, toast: 'Вы листали четыре минуты и ничего не купили' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+  },
+  {
+    id: 'coop',
+    kind: 'alert',
+    title: 'Приглашение в группу',
+    icon: '🎧',
+    html:
+      '<b>Антон приглашает вас в отряд</b><br>«мы вчетвером лезем на завод за металлоломом, ты пятая, у нас один фонарь»<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Сейчас 02:14. Смена до 07:00.</span>',
+    buttons: [
+      { label: 'Не могу, работаю', primary: true, act: { t: 'scales', d: { stress: 3 }, toast: 'Вы написали «работаю». Он ответил «ну ты даёшь»' } },
+      { label: 'Свернуть игру?', act: { t: 'scales', d: { kpi: -4, stress: -7 }, toast: 'Одна вылазка. Вас съели через полторы минуты' } },
+    ],
+  },
+  {
+    id: 'deckbuilder',
+    kind: 'banner',
+    title: 'Ежедневный забег',
+    icon: '🃏',
+    html:
+      'Сегодняшний сид доступен ещё 4 ч 11 мин. Ваш лучший результат: 3 этаж.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Средний результат по всем игрокам: 7 этаж.</span>',
+    buttons: [{ label: 'Не сегодня', primary: true, act: { t: 'close' } }],
+    ttl: 14000,
+  },
+  {
+    id: 'enginejam',
+    kind: 'ad',
+    title: 'Джем выходного дня · 48 часов',
+    icon: '⏱',
+    html:
+      '<b>Тема объявлена: «ОДИН НА ОДИН»</b><br>Участников: 1 284. Сдать билд до воскресенья, 23:59.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Вы участвовали четыре раза. Сдали один.</span>',
+    buttons: [
+      { label: 'Записаться', act: { t: 'flag', f: 'jam.signed', toast: 'Записались. Выходные заняты' } },
+      { label: 'Пропустить', primary: true, act: { t: 'close' } },
+    ],
+  },
+  {
+    id: 'cassette',
+    kind: 'ad',
+    title: 'baraholka.ru · для вас',
+    icon: '📼',
+    html:
+      'Кассетный плеер, рабочий, 900 ₽. Самовывоз, промзона, после 22:00.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Продавец на сайте с 2009 года. Отзывов: 0.</span>',
+    buttons: [
+      { label: 'Написать', act: { t: 'scales', d: { weird: 6 }, toast: 'Ответ пришёл мгновенно: «приходи одна»' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 3,
+  },
+  {
+    id: 'soundtrack',
+    kind: 'banner',
+    title: 'Плеер · сейчас играет',
+    icon: '♪',
+    html:
+      '<b>«Судно» · 2:21</b><br>Воспроизведено за эту неделю: 61 раз.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Рекомендуем: то же самое.</span>',
+    buttons: [{ label: 'Ещё раз', act: { t: 'scales', d: { stress: -5, weird: 2 }, toast: '62' } }],
+    ttl: 12000,
+  },
+  {
+    id: 'antivirus_doom',
+    kind: 'sys',
+    title: 'Защитник рабочего места',
+    icon: '🛡',
+    html:
+      'Обнаружен файл <b>doom.exe</b> в папке «Документы».<br>Файл создан 11.12.1993. Последнее открытие: сегодня, 01:40.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Вы не открывали этот файл.</span>',
+    buttons: [
+      { label: 'В карантин', primary: true, act: { t: 'close' } },
+      { label: 'Разрешить', act: { t: 'scales', d: { stress: -8, kpi: -3 }, toast: 'Двенадцать минут первого уровня. Вам стало легче' } },
+    ],
+    fromNight: 2,
+  },
+  {
+    id: 'streamchat',
+    kind: 'alert',
+    title: 'Вас упомянули в эфире',
+    icon: '📡',
+    html:
+      '<b>«операторша с ласточки опять онлайн, го её затестим»</b><br>Зрителей: 214.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Три обращения в очереди созданы за последнюю минуту.</span>',
+    buttons: [
+      { label: 'Ясно', primary: true, act: { t: 'scales', d: { stress: 7, suspicion: 4 } } },
+    ],
+    fromNight: 4,
+  },
+  {
+    id: 'anime',
+    kind: 'ad',
+    title: 'Вы остановились на 7 серии',
+    icon: '▶',
+    html:
+      'Продолжить просмотр? Осталось 19 серий.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Подросток в кабине, ему говорят «садись и делай», он не хочет. Вам это очень знакомо.</span>',
+    buttons: [
+      { label: 'Продолжить', act: { t: 'scales', d: { stress: -6, kpi: -4 }, toast: 'Одна серия. Двадцать четыре минуты' } },
+      { label: 'Потом', primary: true, act: { t: 'close' } },
+    ],
+  },
+  {
+    id: 'forum',
+    kind: 'helper',
+    title: 'Форум разработчиков · ответ в вашей теме',
+    icon: '💬',
+    html:
+      '<b>Тема: «Как сделать, чтобы выбор игрока что-то значил»</b><br>' +
+      'Ответ от пользователя <i>op_7</i>: «Сделай так, чтобы игра запоминала не выбор, а привычку. Выбор врут, привычку — нет.»<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Пользователь не заходил на форум с 14.11.</span>',
+    buttons: [
+      { label: 'Ответить', act: { t: 'flag', f: 'forum.replied', toast: 'Отправлено. Статус: не доставлено' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 3,
+  },
+  {
+    id: 'retroshop',
+    kind: 'ad',
+    title: 'Картриджи, приставки, ремонт',
+    icon: '🕹',
+    html:
+      'Чистка контактов — 300 ₽. Дуть в картридж бесполезно, но мы понимаем, почему вы это делали.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Работаем с 10:00 до 19:00. То есть когда вы спите.</span>',
+    buttons: [{ label: 'Закрыть', primary: true, act: { t: 'scales', d: { stress: -3 } } }],
+  },
+  {
+    id: 'cloudsave',
+    kind: 'sys',
+    title: 'Конфликт облачного сохранения',
+    icon: '☁',
+    html:
+      'Локальная версия: сегодня, 03:12.<br>Облачная версия: сегодня, 03:12.<br>Версии различаются.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Выберите, какую оставить.</span>',
+    buttons: [
+      { label: 'Локальную', act: { t: 'scales', d: { weird: 5 }, toast: 'Оставлена локальная. Облачная тоже осталась' } },
+      { label: 'Облачную', act: { t: 'scales', d: { weird: 7 }, toast: 'Оставлена облачная. В ней на одно сообщение больше' } },
+    ],
+    fromNight: 4,
+  },
+  {
+    id: 'achievement',
+    kind: 'banner',
+    title: 'Достижение получено',
+    icon: '🏆',
+    html:
+      '<b>«Восемь часов подряд»</b><br>Получено у 0,4 % игроков.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Это не игра.</span>',
+    buttons: [{ label: 'Спасибо', primary: true, act: { t: 'scales', d: { weird: 4, stress: -2 } } }],
+    fromNight: 5,
+  },
+  {
+    id: 'tabletop',
+    kind: 'ad',
+    title: 'Настольный клуб «Кубик» · ночные игры',
+    icon: '🎲',
+    html:
+      'Каждую пятницу с 22:00 до утра. Новичкам объясняем правила.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Пятница у вас рабочая. Все пятницы у вас рабочие.</span>',
+    buttons: [{ label: 'Закрыть', primary: true, act: { t: 'scales', d: { stress: 3 } } }],
+  },
+  {
+    id: 'patchnotes',
+    kind: 'sys',
+    title: 'Список изменений · 4.2.1',
+    icon: '§',
+    html:
+      '• Исправлена опечатка в п. 3.3<br>• Улучшена стабильность<br>• Прочее<br>' +
+      '<span style="font-size:10.5px;opacity:.75">«Прочее» занимает 36 страниц.</span>',
+    buttons: [
+      { label: 'Читать «Прочее»', act: { t: 'scales', d: { weird: 6, kpi: 2 }, toast: 'Страница 12: ваше имя в списке рассылки' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 2,
+  },
 ];
 
 /** Редкие «странные» окна — только при высокой шкале странности. */

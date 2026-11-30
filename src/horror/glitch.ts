@@ -33,6 +33,9 @@ export function syncWeirdClass(): void {
   document.body.classList.toggle('w2', w >= 45 && w < 70);
   document.body.classList.toggle('w3', w >= 70);
   scanlinesOn(w >= 55);
+  // на этом уровне в Своде проступают пункты про недостоверные показания —
+  // игра не подсказывает примету, но даёт место, где её можно прочитать
+  if (w >= 50) store.flag('weird50');
 }
 
 /** Фейковая системная «ошибка» поверх чата. */

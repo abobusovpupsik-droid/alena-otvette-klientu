@@ -797,6 +797,105 @@ export const WIN_BANK: WinSpec[] = [
     buttons: [{ label: 'Закрыть', primary: true, act: { t: 'scales', d: { stress: 3 } } }],
   },
   {
+    id: 'speedrun',
+    kind: 'banner',
+    title: 'Таблица рекордов обновлена',
+    icon: '⏱',
+    html:
+      '<b>Ваше место: 1 412 из 1 412</b><br>Лучшее время прохождения смены: 8:00:00.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">У всех участников время одинаковое.</span>',
+    buttons: [{ label: 'Ясно', primary: true, act: { t: 'scales', d: { weird: 4 } } }],
+    fromNight: 4,
+  },
+  {
+    id: 'modpage',
+    kind: 'ad',
+    title: 'Страница дополнения · обновление',
+    icon: '🧩',
+    html:
+      '<b>«Ночная смена» v0.4 — карта операторского зала</b><br>Автор восемь лет доделывает то, что бросили другие. Загрузок: 211.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">В описании указано рабочее место 11. Оно отмечено как «недоступно».</span>',
+    buttons: [
+      { label: 'Скачать', act: { t: 'scales', d: { weird: 7, stress: -3 }, toast: 'Скачано. В архиве есть файл с вашей фамилией' } },
+      { label: 'Закрыть', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 4,
+  },
+  {
+    id: 'ost',
+    kind: 'banner',
+    title: 'Плеер · альбом',
+    icon: '🎼',
+    html:
+      '<b>Саундтрек: «Восемь часов» · 14 треков</b><br>Трек 9 называется «03:47» и длится ровно столько, сколько вы обычно сидите в тишине.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Альбом добавлен в вашу библиотеку сегодня. Вы его не добавляли.</span>',
+    buttons: [{ label: 'Слушать', act: { t: 'scales', d: { stress: -7, weird: 5 } } }, { label: 'Убрать', primary: true, act: { t: 'close' } }],
+    fromNight: 5,
+  },
+  {
+    id: 'pixelart',
+    kind: 'ad',
+    title: 'Курс: пиксель-арт за 30 дней',
+    icon: '🖼',
+    html:
+      '12 900 ₽, рассрочка. «Научим рисовать так, чтобы зритель дорисовывал сам».<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Вы смотрели этот курс четыре раза.</span>',
+    buttons: [
+      { label: 'В пятый раз', act: { t: 'scales', d: { stress: 5 }, toast: 'Пятый. Вы закрыли на странице оплаты' } },
+      { label: 'Хватит', primary: true, act: { t: 'close' } },
+    ],
+  },
+  {
+    id: 'cardgame',
+    kind: 'helper',
+    title: 'Подсказка дня',
+    icon: '🂠',
+    html:
+      '<b>Не бойтесь выбрасывать лишнее.</b><br>Чем меньше в колоде карт, тем чаще приходит нужная.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Эта подсказка из другой игры. Как она здесь оказалась — неизвестно.</span>',
+    buttons: [{ label: 'Запомнить', act: { t: 'scales', d: { stress: -4 }, toast: 'Записано. Пригодится не здесь' } }],
+    ttl: 15000,
+    fromNight: 3,
+  },
+  {
+    id: 'fishing',
+    kind: 'ad',
+    title: 'Рыбалка ночью · форум',
+    icon: '🎣',
+    html:
+      'Тема: «что ловится в промзоне после трёх». 48 ответов.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Последние 11 ответов удалены модератором.</span>',
+    buttons: [
+      { label: 'Открыть', act: { t: 'scales', d: { weird: 8 }, toast: 'Тема закрыта. Вы успели прочитать одну строку' } },
+      { label: 'Мимо', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 4,
+  },
+  {
+    id: 'checkpoint',
+    kind: 'sys',
+    title: 'Автосохранение',
+    icon: '💾',
+    html:
+      'Прогресс смены сохранён.<br><span style="font-size:10.5px;opacity:.75">Точка возврата: 23:00. Количество возвратов: 0. Доступно возвратов: 0.</span>',
+    buttons: [{ label: 'Хорошо', primary: true, act: { t: 'scales', d: { weird: 3 } } }],
+    fromNight: 3,
+  },
+  {
+    id: 'difficulty',
+    kind: 'sys',
+    title: 'Настройка сложности',
+    icon: '⚖',
+    html:
+      'Система предлагает понизить сложность: вы испытываете затруднения.<br>' +
+      '<span style="font-size:10.5px;opacity:.75">Параметр «сложность» для рабочих процессов не предусмотрен.</span>',
+    buttons: [
+      { label: 'Понизить', act: { t: 'scales', d: { weird: 7, stress: -5 }, toast: 'Понижено. Ничего не изменилось' } },
+      { label: 'Оставить', primary: true, act: { t: 'close' } },
+    ],
+    fromNight: 5,
+  },
+  {
     id: 'patchnotes',
     kind: 'sys',
     title: 'Список изменений · 4.2.1',

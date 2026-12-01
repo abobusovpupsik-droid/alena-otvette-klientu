@@ -20,7 +20,7 @@ import { career, CHALLENGES, RANKS } from '../sim/career';
 import { nightEvents } from '../sim/events';
 import { specialsTonight } from '../sim/generator';
 import { dial } from '../sim/stations';
-import { approach, type Approach } from '../sim/approach';
+import { approach, type Approach, type Deepening } from '../sim/approach';
 import type { ScaleId } from '../narrative/types';
 
 function host(): HTMLElement {
@@ -661,6 +661,109 @@ export function showApproach(a: Approach, onDone: () => void): void {
       b.appendChild(go);
     },
     [{ label: 'перекур', on: true, go: () => undefined }],
+    false,
+  );
+  host().appendChild(n);
+}
+
+/**
+ * Переаттестация: Света заметила, что вы работаете иначе, чем записано.
+ * Сменить манеру можно — за деньги и показатели, и не больше двух раз.
+ */
+export function showRetrain(from: Approach, to: Approach, onDone: (accept: boolean) => void): void {
+  const n = sheet(
+    'Света, у стойки с кофе',
+    (b) => {
+      const q = el('div');
+      q.style.cssText =
+        'font-size:15px;line-height:1.7;color:var(--ink);border-left:3px solid var(--amber,#ffb02e);padding:12px 16px;background:var(--panel-2);margin-bottom:18px';
+      q.textContent =
+        `У тебя в характеристике написано «${from.name}», а работаешь ты уже не так. ` +
+        `Я бы сказала — «${to.name}». Можно переписать, только это оформляется удержанием. ` +
+        `Две тысячи четыреста и минус пять к показателю. Решай сама, мне просто надоело врать в отчёте.`;
+      b.appendChild(q);
+
+      for (const [k, v, col] of [
+        ['+', to.perk, 'var(--mint)'],
+        ['−', to.cost, 'var(--blood)'],
+      ] as [string, string, string][]) {
+        const r = el('div');
+        r.style.cssText = 'display:flex;gap:10px;font-size:13.5px;line-height:1.6;color:var(--ink-2);margin-bottom:7px';
+        r.innerHTML = `<span style="color:${col};font-family:var(--f-mono);font-weight:700">${k}</span><span>${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+
+      const row = el('div', 'boot-row');
+      row.style.marginTop = '18px';
+      const yes = el('button', 'bigbtn', `Переписать на «${to.name}»`);
+      yes.onclick = () => {
+        sfx.resolved();
+        n.remove();
+        onDone(true);
+      };
+      const no = el('button', 'bigbtn ghost', 'Оставить как есть');
+      no.onclick = () => {
+        sfx.click();
+        n.remove();
+        onDone(false);
+      };
+      row.append(yes, no);
+      b.appendChild(row);
+    },
+    [{ label: 'кофе', on: true, go: () => undefined }],
+    false,
+  );
+  host().appendChild(n);
+}
+
+/** Вторая ступень: подход углубился сам, выбора тут нет. */
+export function showDeepening(a: Approach, d: Deepening, onDone: () => void): void {
+  const n = sheet(
+    'Света, под утро',
+    (b) => {
+      const q = el('div');
+      q.style.cssText =
+        'font-size:15px;line-height:1.7;color:var(--ink);border-left:3px solid var(--blood);padding:12px 16px;background:var(--panel-2);margin-bottom:18px';
+      q.textContent = d.said;
+      b.appendChild(q);
+
+      const head = el('div');
+      head.style.cssText =
+        'font-family:var(--f-mono);font-size:10.5px;letter-spacing:2px;color:var(--ink-3);text-transform:uppercase;margin-bottom:6px';
+      head.textContent = `${a.name} · вторая ступень`;
+      b.appendChild(head);
+
+      const nm = el('div');
+      nm.style.cssText = 'font-size:26px;font-weight:800;letter-spacing:-0.5px;margin-bottom:14px';
+      nm.textContent = `«${d.name}»`;
+      b.appendChild(nm);
+
+      for (const [k, v, col] of [
+        ['+', d.perk, 'var(--mint)'],
+        ['−', d.cost, 'var(--blood)'],
+      ] as [string, string, string][]) {
+        const r = el('div');
+        r.style.cssText = 'display:flex;gap:10px;font-size:13.5px;line-height:1.6;color:var(--ink-2);margin-bottom:7px';
+        r.innerHTML = `<span style="color:${col};font-family:var(--f-mono);font-weight:700">${k}</span><span>${esc(v)}</span>`;
+        b.appendChild(r);
+      }
+
+      const tail = el('div');
+      tail.style.cssText = 'margin-top:16px;font-size:12.5px;color:var(--ink-3);line-height:1.6';
+      tail.textContent = 'Это не повышение. Это то, во что превращается привычка, если её не менять.';
+      b.appendChild(tail);
+
+      const go = el('button', 'bigbtn');
+      go.textContent = 'Дальше';
+      go.style.marginTop = '18px';
+      go.onclick = () => {
+        sfx.resolved();
+        n.remove();
+        onDone();
+      };
+      b.appendChild(go);
+    },
+    [{ label: 'под утро', on: true, go: () => undefined }],
     false,
   );
   host().appendChild(n);

@@ -13,7 +13,7 @@ import { Director, NIGHT_TITLES, TOTAL_NIGHTS } from './engine/director';
 import { codex } from './narrative/codex';
 import { syncWeirdClass } from './horror/glitch';
 import { randomSeed, dailySeed, seedFromString } from './engine/rng';
-import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, openChallenges, showHabitPick } from './ui/panels';
+import { openGallery, openDossier, openSettings, openLedger, openNotebook, openCardFile, openChallenges, showHabitPick, showApproach, showRetrain, showDeepening } from './ui/panels';
 import { TOTAL_ENDINGS } from './narrative/endings';
 import { notebook } from './sim/notebook';
 import { habits } from './sim/habits';
@@ -22,6 +22,7 @@ import { roster } from './sim/roster';
 import { approach } from './sim/approach';
 import { dial } from './sim/stations';
 import { ideas } from './sim/ideas';
+import * as talk from './sim/talk';
 import { describePersona, personaSpace } from './sim/persona';
 import { beginNightPool, generateTicket } from './sim/generator';
 import { cardfile } from './sim/cardfile';
@@ -353,7 +354,8 @@ window.addEventListener('keydown', unlock);
 (window as unknown as Record<string, unknown>).__alena = {
   store, director, codex, notebook, habits, career, bus, roster, cardfile,
   gen: { beginNightPool, generateTicket, describePersona },
-  approach, dial, ideas,
+  approach, dial, ideas, talk,
+  panels: { showApproach, showRetrain, showDeepening },
   openNotebook, openChallenges, openCardFile, showHabitPick, NIGHT_TITLES, TOTAL_NIGHTS,
 };
 

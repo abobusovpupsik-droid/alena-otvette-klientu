@@ -21,6 +21,7 @@ import { career } from './career';
 import { Bag, pickDistinct } from './bag';
 import { roster } from './roster';
 import { makePersona, resetPersonaNight, type Persona } from './persona';
+import { greetFor, newNight as talkNewNight } from './talk';
 import { SPECIALS, specialsForNight, type Special } from './specials';
 import { QUIRKS, WEIRD_LINES } from '../data/archetypes';
 import { PROBLEMS, SYMPTOMS, problemsInGroup, type ProblemDef, type SymptomGroup } from '../data/problems';
@@ -87,6 +88,7 @@ let specialsIssued: Special[] = [];
 /** Начало смены: новые мешки с отводом по прошлому прогону. */
 export function beginNightPool(rng: Rng, night: number): void {
   resetPersonaNight();
+  talkNewNight();
   problemBag = new Bag(PROBLEMS.slice(), {
     key: (p) => p.id,
     weight: (p) => Math.max(1, Math.round(10 * roster.weight('problem', p.id))),
@@ -157,7 +159,7 @@ export function generateTicket(rng: Rng, night: number, index: number): GenTicke
     notes.push(cat ? { id: `n_${uid}_${opening.length}`, cat } : null);
   };
 
-  push(persona.greet(rng));
+  push(greetFor(persona, night, rng) ?? persona.greet(rng));
   if (special) for (const line of special.intro) push(persona.voiced(line), 'absurd');
   push(persona.say(rng.pick(SYMPTOMS[group]), rng));
   // ставка — главный источник давления: человек объясняет, что теряет

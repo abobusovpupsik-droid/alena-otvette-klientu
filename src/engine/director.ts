@@ -47,6 +47,7 @@ import { roster } from '../sim/roster';
 import { approach } from '../sim/approach';
 import { dial } from '../sim/stations';
 import { ideas } from '../sim/ideas';
+import { line as talkLine, newTicket as talkNewTicket } from '../sim/talk';
 import { describePersona } from '../sim/persona';
 import { SYMPTOMS, problemsInGroup } from '../data/problems';
 import { availableTools, toolCost, type Tool } from '../sim/tools';
@@ -68,6 +69,8 @@ import {
   showHabitPick,
   showStationPick,
   showApproach,
+  showRetrain,
+  showDeepening,
 } from '../ui/panels';
 import { show as toast } from '../ui/toast';
 import type { Choice, ClientOutcome, Dialogue, IncomingSpec, Node } from '../narrative/types';
@@ -388,6 +391,12 @@ export class Director {
     toast({ text: `${s.name} не дождался ответа`, icon: '✕', kind: 'bad' });
     if (this.active?.id === s.id) {
       this.active = null;
+      // последнее слово: человек уходит по-своему, а не одинаковой строкой
+      if (s.entry.kind === 'gen') {
+        const bye = talkLine('leave', s.entry.t, { probes: s.entry.t.used.size });
+        if (bye)
+          this.term.add({ id: lid(), who: 'them', name: s.name, time: store.s.clockMin, text: bye });
+      }
       this.term.add({ id: lid(), who: 'sys', name: '', kind: 'sys', tone: 'bad', time: store.s.clockMin, text: 'Абонент покинул диалог' });
       this.term.action('К очереди', () => this.toQueue());
     }
@@ -617,6 +626,8 @@ export class Director {
 
   private async runGenerated(s: Slot, t: GenTicket): Promise<void> {
     this.busy = true;
+    talkNewTicket();
+    approach.newTicket();
     this.term.setHeader({
       name: t.name,
       sub: `${t.handle} · ${t.problem.cat === 'tech' ? 'техническое' : t.problem.cat === 'money' ? 'финансовое' : 'общее'}`,
@@ -678,6 +689,8 @@ export class Director {
      * читает документ, получает за это настоящее преимущество.
      * «Тишина» на приёмнике и ясная голова режут частоту вранья.
      */
+    // последнее показание: правда или нет. Нужно, чтобы была возможность сверить
+    let lastFake: boolean | null = null;
     const liar = (): boolean => {
       const w = store.get('weird');
       if (w < 52) return false;
@@ -697,20 +710,46 @@ export class Director {
         ]);
         store.add('weird', 2);
       }
+      lastFake = fake;
       if (sp.delayed) {
         flush();
         pending = [name, shown];
         this.probeLine(name, 'запрос ушёл, ответ будет не сразу');
       } else this.probeLine(name, shown, fake);
     };
+    /**
+     * Сверка. Стоит терпения и ничего не чинит — зато говорит, можно ли
+     * верить последнему показанию. Беда без рычага читается как подножка,
+     * поэтому рычаг есть, и он платный.
+     */
+    const verify = (): void => {
+      spend(9);
+      if (lastFake === null) {
+        this.probeLine('СВЕРКА', 'сверять нечего: проверок ещё не было');
+        return;
+      }
+      if (lastFake) {
+        this.probeLine('СВЕРКА', 'показание не подтверждается. в работу не принимать');
+        store.flag('verify.caught');
+        notebook.add({
+          id: 'n_verify',
+          text: 'линия выдала мне неправду и даже не поморщилась. сверять теперь буду всегда',
+          cat: 'system',
+          from: 'сверка',
+        });
+      } else this.probeLine('СВЕРКА', 'показание подтверждено');
+      lastFake = null;
+    };
 
     while (s.patienceLeft > 0 && attempts < maxTries) {
-      const action = await this.console(s, t, talked);
+      const action = await this.console(s, t, talked, verify);
       if (!action) return;
 
       if (action.kind === 'tool') {
         const tool = action.tool;
-        spend(sp.costly ? toolCost(tool) * 2 : toolCost(tool));
+        const raw = sp.costly ? toolCost(tool) * 2 : toolCost(tool);
+        if (approach.takeFreeProbe()) this.probeLine(tool.name, 'запрос ушёл без очереди');
+        else spend(raw);
         t.used.add(tool.id);
         if (sp.shuffleFixes) t.fixes = store.s.rng.shuffle(t.fixes);
         if (tool.id === 'codex') {
@@ -743,12 +782,22 @@ export class Director {
           await this.interlude('абонент отошёл');
         }
         report(tool.name, runTool(t, tool.id, store.s.rng));
+        // человек видит, что вы копаете, и не всегда молчит об этом
+        if (store.s.rng.chance(0.55) && !t.special?.rules.noTalk) {
+          const said = talkLine('probe', t, { probes: t.used.size, tool: tool.id, attempts });
+          if (said) await this.incoming(t.name, said);
+        }
         // «По Своду»: документ сам находит статью под первую же проверку
         if (approach.rules().freeHint && t.used.size === 1) {
           this.codexView.focusClause(t.problem.codexRef);
           this.probeLine('СВОД', `сам открылся на п. ${t.problem.codexRef}`);
         }
         await maybeCrack();
+        continue;
+      }
+
+      if (action.kind === 'verify') {
+        verify();
         continue;
       }
 
@@ -764,7 +813,9 @@ export class Director {
           const opened = !t.hookShown && store.s.rng.chance(0.5 * w);
           await this.incoming(
             t.name,
-            opened ? t.persona.say(t.hook, store.s.rng) : t.persona.filler(store.s.rng),
+            opened
+              ? t.persona.say(t.hook, store.s.rng)
+              : (talkLine('warm', t, { probes: t.used.size, attempts }) ?? t.persona.filler(store.s.rng)),
             undefined,
             opened ? { id: `hook_${t.id}`, cat: 'people' } : undefined,
           );
@@ -789,8 +840,8 @@ export class Director {
           await this.incoming(
             t.name,
             ok
-              ? t.persona.say(store.s.rng.pick(['ахахах ну ладно', 'хорошо сказано', 'смешно. но интернета нет']), store.s.rng)
-              : 'Мне не смешно.',
+              ? (talkLine('joke', t, { probes: t.used.size }) ?? t.persona.say('ахахах ну ладно', store.s.rng))
+              : (talkLine('joke_fail', t, {}) ?? 'Мне не смешно.'),
           );
           store.apply({ scales: { trust: ok ? 8 : -8, stress: -4, suspicion: 3 } });
           if (ok) s.patienceLeft = Math.min(s.patienceTotal, s.patienceLeft + 10);
@@ -798,12 +849,7 @@ export class Director {
           approach.bump('press');
           // с въедливым нажим работает, с виноватым — ломает всё
           const p = t.persona.temper.press;
-          await this.incoming(
-            t.name,
-            p > 1
-              ? t.persona.say('Наконец-то по делу. Хорошо, слушаю.', store.s.rng)
-              : t.persona.angry(store.s.rng),
-          );
+          await this.incoming(t.name, talkLine('press', t, { probes: t.used.size }) ?? t.persona.angry(store.s.rng));
           store.apply({
             scales: { trust: Math.round(-11 * p), suspicion: 4, stress: p < 0 ? 5 : 1 },
           });
@@ -850,8 +896,8 @@ export class Director {
           continue;
         }
 
-        await this.incoming(t.name, t.thanks);
         const probes = t.used.size;
+        await this.incoming(t.name, talkLine('thanks', t, { probes, attempts }) ?? t.thanks);
         const speed = probes <= 1 ? 1.5 : probes === 2 ? 1.25 : probes === 3 ? 1 : 0.82;
         const firstTry = attempts === 1 ? 1 : 0.6;
         if (probes <= 2 && attempts === 1) approach.bump('snap');
@@ -900,7 +946,7 @@ export class Director {
         return this.close(s, 'resolved', 'Обращение решено');
       }
 
-      await this.incoming(t.name, store.s.rng.pick([t.angry, 'я это уже делал', 'не помогло. совсем']));
+      await this.incoming(t.name, talkLine('wrong', t, { probes: t.used.size, attempts }) ?? t.angry);
       store.apply({ scales: { trust: -9, kpi: -3, stress: 3 } });
       approach.noteWrong(t.name, t.topic);
       await maybeCrack();
@@ -939,20 +985,30 @@ export class Director {
     s: Slot,
     t: GenTicket,
     talked: number,
+    verify?: () => void,
   ): Promise<
     | { kind: 'tool'; tool: Tool }
     | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string }
+    | { kind: 'verify' }
     | { kind: 'answer' }
     | null
   > {
     return new Promise((res) => {
       let settled = false;
-      type Act = { kind: 'tool'; tool: Tool } | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string } | { kind: 'answer' } | null;
+      type Act =
+        | { kind: 'tool'; tool: Tool }
+        | { kind: 'talk'; mode: 'warm' | 'joke' | 'press'; text: string }
+        | { kind: 'verify' }
+        | { kind: 'answer' }
+        | null;
       const done = (v: Act): void => {
         if (settled) return;
         settled = true;
         res(v);
       };
+      // пока игрок думает, человек на линии не молчит — у молчания своя
+      // цена, но и у болтовни тоже: каждая реплика съедает его же терпение
+      let nextBark = performance.now() + 7000 + Math.random() * 5000;
       const tick = (): void => {
         if (settled) return;
         if (s.patienceTotal > 0) {
@@ -960,6 +1016,19 @@ export class Director {
           if (s.patienceLeft <= 0) {
             done(null);
             return;
+          }
+          const now = performance.now();
+          if (now > nextBark && !t.special?.rules.noTalk) {
+            nextBark = now + 9000 + Math.random() * 8000;
+            const bark = talkLine('wait', t, { probes: t.used.size });
+            if (bark)
+              this.term.add({
+                id: lid(),
+                who: 'them',
+                name: t.name,
+                time: store.s.clockMin,
+                text: bark,
+              });
           }
         } else this.term.setReplyLabel('пульт оператора');
         requestAnimationFrame(tick);
@@ -1000,6 +1069,9 @@ export class Director {
           label: x.label,
           onUse: () => done({ kind: 'talk', mode: x.mode, text: store.s.rng.pick(pools[x.mode]) }),
         }));
+      // сверка появляется, когда есть что сверять и когда линия уже шалит
+      if (verify && t.used.size > 0 && store.get('weird') >= 45)
+        talk.push({ label: 'Сверить показание', onUse: () => done({ kind: 'verify' }) });
 
       this.term.showConsole({
         tools,
@@ -1431,12 +1503,35 @@ export class Director {
       // игрока влиять на правила напрямую.
       const next = (): void => showHabitPick(store.s.shift + 1, () => void this.startNight(store.s.shift + 1));
       // Со второй ночи Света называет то, как вы работаете. С этого момента
-      // правила у разных подходов расходятся.
+      // правила у разных подходов расходятся. Дальше подход можно углубить
+      // (если не сворачивать) или переписать (за деньги и показатель).
       const a = approach.settle(store.s.shift);
       if (a) {
         if (a.clause) codex.apply([{ kind: 'reveal', clause: a.clause }]);
         showApproach(a, next);
-      } else next();
+        return;
+      }
+      const deeper = approach.deepen(store.s.shift);
+      if (deeper && approach.current) {
+        showDeepening(approach.current, deeper, next);
+        return;
+      }
+      const drift = approach.drift(store.s.shift);
+      if (drift && approach.current) {
+        const from = approach.current;
+        showRetrain(from, drift, (accept) => {
+          if (accept) {
+            approach.retrain(drift);
+            store.apply({ scales: { money: -2400, kpi: -5 } });
+            if (drift.clause) codex.apply([{ kind: 'reveal', clause: drift.clause }]);
+            codex.apply([{ kind: 'reveal', clause: '34.7' }]);
+            career.mark('ch.retrained');
+          }
+          next();
+        });
+        return;
+      }
+      next();
     });
   }
 

@@ -34,6 +34,8 @@ import { SPECIALS, specialsForNight } from '../src/sim/specials';
 import { APPROACHES, approach, emptyTally } from '../src/sim/approach';
 import { STATIONS } from '../src/sim/stations';
 import { IDEAS } from '../src/sim/ideas';
+import { LINE_RULES, LINE_TOPICS } from '../src/data/lines';
+import { LineBank } from '../src/sim/lines';
 import { APPROACH_SCENES } from '../src/horror/approach-scenes';
 import { Rng } from '../src/engine/rng';
 import { store } from '../src/engine/state';
@@ -649,7 +651,7 @@ check('в первую ночь есть что послушать (≥ 5)', day
 // ═══════════════════ 7f1. Подходы, эфир и замыслы
 
 group('7f1. Подходы к работе');
-check(`подходов 5`, APPROACHES.length === 5, String(APPROACHES.length));
+check(`подходов 6`, APPROACHES.length === 6, String(APPROACHES.length));
 const appIds = new Set<string>();
 for (const a of APPROACHES) {
   check(`подход ${a.id}: id уникален`, !appIds.has(a.id));
@@ -709,18 +711,149 @@ for (const a of APPROACHES) {
   const best = APPROACHES.reduce((a2, b2) => (b2.score(t) > a2.score(t) ? b2 : a2));
   check('взятые деньги дают «Себе»', best.id === 'self', best.id);
 }
-// ровная игра не должна вешать ярлык
+// ровная игра больше не остаётся без ветки: у неё своя
 {
   approach.reset();
-  approach.tally = { ...emptyTally(), handled: 12, warm: 1, codexOpens: 1, snap: 1, dodge: 1 };
+  approach.tally = { ...emptyTally(), handled: 12, warm: 3, codexOpens: 3, snap: 3, dodge: 2 };
   const got = approach.settle(2);
-  check('ровная игра не присваивает подход насильно', got === null, got ? got.id : 'нет');
+  check('ровная игра даёт «По обстоятельствам»', got?.id === 'flex', got ? got.id : 'нет');
+  approach.reset();
+}
+// но почти ничего не делавший игрок ветки не получает
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 3, warm: 1 };
+  check('без наработанной манеры подход не присваивается', approach.settle(2) === null);
+  approach.reset();
+}
+// вторая ступень и переаттестация
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 12, codexOpens: 10, byBook: 6 };
+  const a = approach.settle(2);
+  check('подход закрепился', a?.id === 'codex', a?.id ?? 'нет');
+  check('вторая ступень не приходит раньше пятой ночи', approach.deepen(4) === null);
+  approach.tally.handled += 14;
+  approach.tally.codexOpens += 12;
+  const d = approach.deepen(5);
+  check('вторая ступень приходит на пятой ночи', !!d, d?.name ?? 'нет');
+  check('вторая ступень переписывает правила', approach.rules().rewrite === 0.34, String(approach.rules().rewrite));
+  approach.reset();
+}
+{
+  approach.reset();
+  approach.tally = { ...emptyTally(), handled: 12, codexOpens: 10, byBook: 6 };
+  approach.settle(2);
+  check('без смены поведения переаттестации нет', approach.drift(4) === null);
+  // дальше человек работает совсем иначе
+  approach.tally.handled += 12;
+  approach.tally.cash += 5;
+  const to = approach.drift(4);
+  check('устойчивая смена поведения открывает переаттестацию', to?.id === 'self', to?.id ?? 'нет');
+  if (to) {
+    approach.retrain(to);
+    check('после переаттестации подход другой', approach.is('self'));
+    check('переаттестация засчитана', approach.retrains === 1);
+  }
   approach.reset();
 }
 // сцены подхода должны существовать все и быть разными
 const sceneIds = Object.keys(APPROACH_SCENES);
-check(`сцен подходов ${sceneIds.length}`, sceneIds.length === 10, String(sceneIds.length));
-check('каждая сцена принадлежит ровно одному подходу', new Set(APPROACHES.flatMap((a) => a.horror)).size === 10);
+check(`сцен подходов ${sceneIds.length}`, sceneIds.length === APPROACHES.length * 2, String(sceneIds.length));
+check(
+  'каждая сцена принадлежит ровно одному подходу',
+  new Set(APPROACHES.flatMap((a) => a.horror)).size === APPROACHES.length * 2,
+);
+// вторая ступень есть у каждого подхода и усиливает обе стороны обмена
+for (const a of APPROACHES) {
+  const d = a.deeper;
+  check(`подход ${a.id}: есть вторая ступень`, !!d, d?.name ?? 'нет');
+  if (!d) continue;
+  check(`${d.id}: есть реплика Светы`, d.said.length > 40, String(d.said.length));
+  check(`${d.id}: выгода и цена описаны`, d.perk.length > 20 && d.cost.length > 20);
+  check(`${d.id}: правила отличаются от первой ступени`, JSON.stringify(d.rules) !== JSON.stringify(a.rules));
+}
+
+group('7f1a. Банк реплик');
+console.log(`  правил: ${LINE_RULES.length} · строк: ${LINE_RULES.reduce((n, r) => n + r.lines.length, 0)}`);
+check(`правил речи ≥ 80`, LINE_RULES.length >= 80, String(LINE_RULES.length));
+check(
+  `строк речи ≥ 250`,
+  LINE_RULES.reduce((n, r) => n + r.lines.length, 0) >= 250,
+  String(LINE_RULES.reduce((n, r) => n + r.lines.length, 0)),
+);
+const ruleIds = new Set<string>();
+for (const r of LINE_RULES) {
+  check(`правило ${r.id}: id уникален`, !ruleIds.has(r.id));
+  ruleIds.add(r.id);
+  check(`правило ${r.id}: ≥ 2 варианта строки`, r.lines.length >= 2, String(r.lines.length));
+  check(`правило ${r.id}: тема известна`, LINE_TOPICS.includes(r.topic), r.topic);
+  for (const l of r.lines) {
+    check(`${r.id}: строка не пустая`, l.trim().length >= 2);
+    // в речи не должно быть ни ярлыков, ни ссылок на пункты, ни служебных скобок
+    check(`${r.id}: без ссылок на пункты`, !/\bп\.\s?\d/.test(l), l.slice(0, 40));
+    check(`${r.id}: без служебных ярлыков`, !/^\[|\bKPI\b|\bFCR\b/.test(l), l.slice(0, 40));
+  }
+}
+// у каждой темы обязана быть общая подстраховка без условий
+for (const topic of LINE_TOPICS) {
+  const pool = LINE_RULES.filter((r) => r.topic === topic);
+  check(`тема «${topic}»: есть правила`, pool.length > 0, String(pool.length));
+  check(
+    `тема «${topic}»: есть общее правило без условий`,
+    pool.some((r) => !r.when || Object.keys(r.when).length === 0),
+  );
+}
+// специфичные правила действительно находятся раньше общих
+{
+  const b = new LineBank(LINE_RULES);
+  const base: Record<string, string | number | boolean> = {
+    temper: 'patient', voice: 'plain', stake: 'report', comp: 'mid', group: 'nolink',
+    special: 'none', night: 3, late: false, app: 'none', station: 'wave2', event: 'none',
+    trust: 50, stress: 30, weird: 10, probes: 0, attempts: 0, tool: 'none', repeat: false,
+  };
+  const r1 = b.speak('wrong', { ...base, temper: 'hot', attempts: 1 }, new Rng(7));
+  check('злому на неверный ответ достаётся своя реплика', r1?.ruleId === 'x_hot', r1?.ruleId ?? 'нет');
+  const r2 = b.speak('wrong', { ...base, attempts: 3 }, new Rng(8));
+  check('на третьей попытке своя реплика', r2?.ruleId === 'x_third', r2?.ruleId ?? 'нет');
+  const r3 = b.speak('greet', { ...base, repeat: true, temper: 'hot' }, new Rng(9));
+  check('повторный злой звонок узнаётся', r3?.ruleId === 'g_repeat_hot', r3?.ruleId ?? 'нет');
+  const r4 = b.speak('probe', { ...base, tool: 'device', comp: 'zero' }, new Rng(10));
+  check('непонимающему при осмотре устройства — своя', r4?.ruleId === 'p_device_zero', r4?.ruleId ?? 'нет');
+  // общая подстраховка всё равно находится
+  const r5 = b.speak('thanks', base, new Rng(11));
+  check('на любой случай что-то находится', !!r5, r5?.ruleId ?? 'нет');
+}
+// каждая тема обязана покрывать разные характеры, а не одну ветку
+for (const topic of LINE_TOPICS) {
+  const pool = LINE_RULES.filter((r) => r.topic === topic);
+  const conditioned = pool.filter((r) => r.when && Object.keys(r.when).length > 0);
+  check(`тема «${topic}»: ≥ 3 ситуативных правила`, conditioned.length >= 3, String(conditioned.length));
+}
+// память: правило пишет факт, следующий запрос его видит
+{
+  const b = new LineBank(LINE_RULES);
+  const base: Record<string, string | number | boolean> = {
+    temper: 'hot', voice: 'plain', stake: 'report', comp: 'mid', group: 'nolink',
+    special: 'none', night: 3, late: false, app: 'none', station: 'wave2', event: 'none',
+    trust: 50, stress: 30, weird: 10, probes: 0, attempts: 0, tool: 'none', repeat: false,
+  };
+  b.speak('warm', base, new Rng(21));
+  check('правило записало факт в память разговора', b.memory.softened === true);
+  const again = b.speak('warm', base, new Rng(22));
+  check('следующая реплика знает о прошлой', again?.ruleId === 'w_softened_again', again?.ruleId ?? 'нет');
+  b.newTicket();
+  check('новый разговор — чистая память', b.memory.softened === undefined);
+}
+// остывание: одна и та же строка не повторяется подряд
+{
+  const b = new LineBank([
+    { id: 'tt', topic: 'wait', lines: ['а', 'б', 'в'], cooldown: 2 },
+  ]);
+  const rng = new Rng(99);
+  const got = [b.speak('wait', {}, rng)?.text, b.speak('wait', {}, rng)?.text, b.speak('wait', {}, rng)?.text];
+  check('три подряд запроса дают три разные строки', new Set(got).size === 3, got.join(''));
+}
 
 group('7f1b. Ночной эфир');
 check(`станций ≥ 5`, STATIONS.length >= 5, String(STATIONS.length));
@@ -929,13 +1062,15 @@ for (const r of RADIO) {
 // подходы и их сцены ставят свои флаги
 for (const a of APPROACHES) {
   reachableFlags.add(a.flag);
+  if (a.deeper) reachableFlags.add(`deep.${a.deeper.id}`);
   for (const h of a.horror) reachableFlags.add(`scene.${h}`);
 }
 for (const f of [
   'human.tookall', 'human.shut', 'codex.signed', 'codex.coauthor', 'codex.erased',
   'codex.dated', 'op7.traced', 'voice.ahead', 'voice.typed', 'tail.reopened',
   'counter.people', 'fade.saw', 'unread.gap', 'counted.who', 'cash.returned',
-  'cash.deal', 'weird50',
+  'cash.deal', 'weird50', 'app.retrained', 'flex.labeled', 'flex.watched', 'flex.blank',
+  'flex.sixth', 'flex.nohow', 'verify.caught',
 ])
   reachableFlags.add(f);
 for (const f of [

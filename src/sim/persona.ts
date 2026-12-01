@@ -145,8 +145,12 @@ export function makePersona(rng: Rng, night: number): Persona {
   roster.mark('name', name);
 
   const sayRaw = (s: string, r: Rng): string => {
-    // присказка цепляется не к каждой фразе, иначе человек звучит как заевшая кассета
-    const withTell = r.chance(0.34) ? tell.apply(gendered(s, female)) : gendered(s, female);
+    const base = gendered(s, female);
+    // присказка цепляется не к каждой фразе, иначе человек звучит как заевшая
+    // кассета, и только к одиночному предложению — иначе она повисает в конце
+    // абзаца и выглядит как опечатка
+    const single = !/[.!?…]\s+\S/.test(base.trim().replace(/[.!?…]+$/, ''));
+    const withTell = single && r.chance(0.34) ? tell.apply(base) : base;
     return voice.apply(withTell);
   };
   const voiced = (s: string): string => voice.apply(gendered(s, female));
